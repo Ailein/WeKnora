@@ -362,7 +362,7 @@ func TestExecuteQARequestFullOutputSkipsProgressWhenNotSupported(t *testing.T) {
 
 func TestFormatIMOutboundAnswerOrFallbackAfterCleanup(t *testing.T) {
 	got := formatIMOutboundAnswerOrFallback(
-		context.Background(), "<think>only reasoning</think>", nil,
+		context.Background(), "<think>only reasoning</think>", nil, imNoAnswerFallback,
 	)
 	if got != imNoAnswerFallback {
 		t.Fatalf("think-only final content = %q, want fallback %q", got, imNoAnswerFallback)

@@ -359,6 +359,11 @@ type CustomAgentConfig struct {
 	FallbackResponse string `yaml:"fallback_response" json:"fallback_response"`
 	// Fallback prompt (when FallbackStrategy is "model")
 	FallbackPrompt string `yaml:"fallback_prompt" json:"fallback_prompt"`
+	// IMErrorReply replaces the built-in apology an IM channel sends when a
+	// turn fails (every model down, a pipeline error). It is sent verbatim, so
+	// it may carry contact details or more than one language. Empty keeps the
+	// built-in text in the guest's language (see internal/im/reply_text.go).
+	IMErrorReply string `yaml:"im_error_reply" json:"im_error_reply,omitempty"`
 	// IntentPrompts holds per-intent system prompt overrides for non-retrieval
 	// intents (greeting, chitchat, etc.). Empty values fall back to templates
 	// under config/prompt_templates/intent_prompts.yaml.

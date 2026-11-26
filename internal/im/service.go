@@ -150,16 +150,18 @@ func formatIMOutboundAnswer(ctx context.Context, raw string, resolver *storageur
 
 // formatIMOutboundAnswerOrFallback guarantees that cleanup cannot turn a
 // non-empty model payload (for example, a think-only response) into an empty IM
-// message. Callers may pass imErrorFallback or imCancelledFallback as raw when
-// QA itself failed or was stopped.
+// message: noAnswer (the no-answer text in the guest's language) is sent
+// instead. Callers may pass a failure or cancellation reply as raw when QA
+// itself failed or was stopped.
 func formatIMOutboundAnswerOrFallback(
 	ctx context.Context,
 	raw string,
 	resolver *storageurl.FileServiceResolver,
+	noAnswer string,
 ) string {
 	content := formatIMOutboundAnswer(ctx, raw, resolver)
 	if strings.TrimSpace(content) == "" {
-		return imNoAnswerFallback
+		return noAnswer
 	}
 	return content
 }
@@ -171,15 +173,10 @@ func imOutboundContext(ctx context.Context) context.Context {
 	return context.WithoutCancel(ctx)
 }
 
-// imQAFailureReply maps a QA error onto the user-visible IM fallback text.
+// imQAFailureReply maps a QA error onto the built-in fallback text in the
+// default language. Replies to a guest use imLocalizedFailureReply.
 func imQAFailureReply(err error) string {
-	if err == nil {
-		return imNoAnswerFallback
-	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return imCancelledFallback
-	}
-	return imErrorFallback
+	return imLocalizedFailureReply(context.Background(), err, "", nil)
 }
 
 // cleanIMContent applies all IM-specific content transformations:
@@ -1920,7 +1917,7 @@ func (s *Service) HandleMessage(ctx context.Context, msg *IncomingMessage, chann
 	// the reply to this message.  With no configured knowledge base, simply skip
 	// the save rather than rejecting the message.
 	if msg.MessageType == MessageTypeFile || msg.MessageType == MessageTypeImage {
-		msg.Content = fileMessageQAContent(msg)
+		msg.Content = fileMessageQAContent(msg, imChannelLocale(channel))
 	}
 
 	// 1. Get tenant
@@ -2231,7 +2228,7 @@ func (s *Service) executeQARequest(req *qaRequest) {
 	answer, err := s.runQA(ctx, req.session, req.msg.Content, req.agent, kbIDs, attachments, imageURLs, req.userKey, req.msg.Quote)
 	if err != nil {
 		logger.Errorf(ctx, "[IM] QA failed: %v, sending fallback reply", err)
-		answer = imQAFailureReply(err)
+		answer = imLocalizedFailureReply(ctx, err, req.msg.Content, req.agent)
 	}
 
 	// An operator who took over while QA ran now owns the conversation: the
@@ -2244,7 +2241,8 @@ func (s *Service) executeQARequest(req *qaRequest) {
 
 	outCtx := imOutboundContext(ctx)
 	outbound := formatIMOutboundAnswerOrFallback(outCtx, answer,
-		s.newOutboundFileServiceResolver(req.tenant, req.agent, kbIDs))
+		s.newOutboundFileServiceResolver(req.tenant, req.agent, kbIDs),
+		imReplyTextsFor(ctx, req.msg.Content).NoAnswer)
 	outbound, mediaAttachments := extractBotImageAttachments(outCtx, outbound, req.msg.Platform)
 	reply := &ReplyMessage{
 		Content:     outbound,
@@ -2293,14 +2291,15 @@ func (s *Service) handleMessageFullOutput(
 	)
 	if qaErr != nil {
 		logger.Errorf(ctx, "[IM] Full-output QA failed: %v, sending fallback reply", qaErr)
-		answer = imQAFailureReply(qaErr)
+		answer = imLocalizedFailureReply(ctx, qaErr, msg.Content, customAgent)
 	}
 
 	// QA (and /stop) may have cancelled ctx. Platform updates must still run so
 	// the thinking card is replaced instead of hanging forever.
 	outCtx := imOutboundContext(ctx)
 	finalContent := formatIMOutboundAnswerOrFallback(outCtx, answer,
-		s.newOutboundFileServiceResolver(tenant, customAgent, kbIDs))
+		s.newOutboundFileServiceResolver(tenant, customAgent, kbIDs),
+		imReplyTextsFor(ctx, msg.Content).NoAnswer)
 
 	finalizeErr := streamer.FinalizeStream(outCtx, msg, streamID, finalContent)
 	if finalizeErr != nil {
@@ -2843,6 +2842,11 @@ func (s *Service) handleMessageStream(ctx context.Context, channel *IMChannel, m
 
 		bufMu.Lock()
 		if useAgent && !agentDone {
+			if data.Replace {
+				// A withdrawn draft (failed attempt being retried) is not
+				// part of the answer that replaces it.
+				agentLiveAnswer.Reset()
+			}
 			if data.Content != "" {
 				agentLiveAnswer.WriteString(data.Content)
 				streamedAny = true
@@ -3143,9 +3147,9 @@ loop:
 	finalDisplay := cleanIMContent(outCtx, FormatIMFinalFromParts(parts), fileResolver)
 	answerFailed := finalErr != nil || noVisibleContent || finalDisplay == ""
 	if noVisibleContent || finalDisplay == "" {
-		fallback := imNoAnswerFallback
+		fallback := imReplyTextsFor(ctx, msg.Content).NoAnswer
 		if finalErr != nil {
-			fallback = imQAFailureReply(finalErr)
+			fallback = imLocalizedFailureReply(ctx, finalErr, msg.Content, customAgent)
 		}
 		finalDisplay = fallback
 		if answer == "" {
@@ -3179,7 +3183,7 @@ loop:
 	}
 
 	if answer == "" {
-		answer = imNoAnswerFallback
+		answer = imReplyTextsFor(ctx, msg.Content).NoAnswer
 	}
 
 	assistantMsg.Content = answer
@@ -3204,12 +3208,13 @@ func (s *Service) fallbackNonStream(ctx context.Context, channel *IMChannel, msg
 	answer, err := s.runQA(ctx, session, msg.Content, customAgent, kbIDs, attachments, imageURLs, userKey, msg.Quote)
 	if err != nil {
 		logger.Errorf(ctx, "[IM] QA fallback failed: %v", err)
-		answer = imQAFailureReply(err)
+		answer = imLocalizedFailureReply(ctx, err, msg.Content, customAgent)
 	}
 
 	outCtx := imOutboundContext(ctx)
 	outbound := formatIMOutboundAnswerOrFallback(outCtx, answer,
-		s.newOutboundFileServiceResolver(tenant, customAgent, kbIDs))
+		s.newOutboundFileServiceResolver(tenant, customAgent, kbIDs),
+		imReplyTextsFor(ctx, msg.Content).NoAnswer)
 	outbound, mediaAttachments := extractBotImageAttachments(outCtx, outbound, msg.Platform)
 	if sendErr := adapter.SendReply(outCtx, msg, &ReplyMessage{Content: outbound, Attachments: mediaAttachments, IsFinal: true}); sendErr != nil {
 		return sendErr
@@ -3246,6 +3251,12 @@ func (s *Service) runQA(ctx context.Context, session *types.Session, query strin
 			return nil
 		}
 		answerMu.Lock()
+		if data.Replace {
+			// The engine withdrew the draft it was streaming — a failed attempt
+			// it is about to retry (possibly on the failover model), or text
+			// that turned out to be reasoning. What follows replaces it.
+			answerBuilder.Reset()
+		}
 		answerBuilder.WriteString(data.Content)
 		answerMu.Unlock()
 		if data.Done {
@@ -3286,6 +3297,20 @@ func (s *Service) runQA(ctx context.Context, session *types.Session, query strin
 
 	// Determine whether to use agent mode
 	useAgent := customAgent != nil && customAgent.IsAgentMode()
+
+	// An agent round that calls tools is never the answer, so any text it
+	// streamed before the call ("Let me check…") was a preamble. Streaming
+	// channels move it out of the answer when the call arrives
+	// (retractAgentLiveAnswer); drop it here too, or the reply would open with
+	// it glued to the real answer.
+	if useAgent {
+		eventBus.On(event.EventAgentToolCall, func(context.Context, event.Event) error {
+			answerMu.Lock()
+			answerBuilder.Reset()
+			answerMu.Unlock()
+			return nil
+		})
+	}
 
 	// Generate a shared RequestID to pair user and assistant messages for history
 	requestID := uuid.New().String()
@@ -3380,7 +3405,7 @@ func (s *Service) runQA(ctx context.Context, session *types.Session, query strin
 		}
 	case <-ctx.Done():
 		// Mark assistant message as completed to avoid dangling incomplete records
-		assistantMsg.Content = imCancelledFallback
+		assistantMsg.Content = imReplyTextsFor(ctx, query).Cancelled
 		assistantMsg.IsCompleted = true
 		// Use a fresh context since the original is cancelled
 		if updateErr := s.messageService.UpdateMessage(context.WithoutCancel(ctx), assistantMsg); updateErr != nil {
@@ -3399,7 +3424,7 @@ func (s *Service) runQA(ctx context.Context, session *types.Session, query strin
 		return "", qaError
 	}
 	if answer == "" {
-		answer = imNoAnswerFallback
+		answer = imReplyTextsFor(ctx, query).NoAnswer
 	}
 	if notice := s.buildIMMCPAuthNotice(ctx, authServices); notice != "" {
 		answer = appendIMAuthNotice(answer, notice)
@@ -3701,16 +3726,23 @@ func (s *Service) WhatsAppNumberOwner(ctx context.Context, deviceJID string) (te
 // IM adapters intentionally leave Content empty for file/image messages, while
 // the QA API requires a non-empty query. Preserve a caption when an adapter
 // provides one; otherwise identify the uploaded file without claiming that its
-// contents have already been read.
-func fileMessageQAContent(msg *IncomingMessage) string {
+// contents have already been read. The stand-in is written in the channel's
+// locale: the model reads it as the guest's own words, and a Chinese sentence
+// there pulls replies to English-speaking guests into Chinese.
+func fileMessageQAContent(msg *IncomingMessage, locale string) string {
 	if strings.TrimSpace(msg.Content) != "" {
 		return msg.Content
 	}
-	fileName := strings.TrimSpace(msg.FileName)
-	if fileName == "" {
-		fileName = "未命名文件"
+	return imFileQuery(locale, msg.FileName)
+}
+
+// imChannelLocale is the locale of a channel's built-in texts: its own, or
+// the deployment default (the same choice withIMIdentity makes for QA).
+func imChannelLocale(channel *IMChannel) string {
+	if channel != nil && channel.Locale != "" {
+		return channel.Locale
 	}
-	return fmt.Sprintf("我上传了文件「%s」。请确认已收到，并告知我接下来可以如何协助。", fileName)
+	return types.DefaultLanguage()
 }
 
 // processDownloadedFileToKnowledgeBase stores bytes already downloaded for QA.

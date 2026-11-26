@@ -26,6 +26,26 @@ func TestToWhatsAppMarkup(t *testing.T) {
 		{"bold inside heading stripped", "## **Bold** title", "*Bold title*"},
 		{"link inside heading", "## See [docs](https://example.com)", "*See docs (https://example.com)*"},
 		{"strike inside heading", "## ~~Old~~ New", "*~Old~ New*"},
+		// WhatsApp renders *bold* only with whitespace or punctuation outside
+		// the markers; elsewhere it shows the asterisks, so the span is unwrapped.
+		{"bold glued to chinese unwrapped", "告诉我**分店、日期、时间和人数**，我把", "告诉我分店、日期、时间和人数，我把"},
+		{"bold before fullwidth punctuation unwrapped", "- **Kuchai Lama**：营业中", "- Kuchai Lama：营业中"},
+		{"bold set off by spaces in chinese kept", "推荐 **S1 甜品** 给你", "推荐 *S1 甜品* 给你"},
+		{"bold before ascii punctuation kept", "**Kuchai Lama**, open daily", "*Kuchai Lama*, open daily"},
+		{"bold at line edges kept", "**Opening hours**", "*Opening hours*"},
+		{"bold with inner space unwrapped", "a **b ** c", "a b  c"},
+		{"bold glued to a word unwrapped", "x**y**z", "xyz"},
+		{"underscore bold glued to chinese unwrapped", "请看__菜单__哦", "请看菜单哦"},
+		// A "*" next to an address is read as part of it: "*x@gmail.com" mails the wrong inbox.
+		{"bold email unwrapped", "Email: **goldkeyfnb@gmail.com**", "Email: goldkeyfnb@gmail.com"},
+		{"bold url unwrapped", "Order: **https://wa.me/60123**", "Order: https://wa.me/60123"},
+		{"bold bare link unwrapped", "Chat **wa.me/60123** now", "Chat wa.me/60123 now"},
+		{"bold link markdown unwrapped", "**[Menu](https://example.com/menu)**", "Menu (https://example.com/menu)"},
+		// Clients extend a link over characters written straight after it.
+		{"url glued to fullwidth bar separated", "https://wa.me/60125967923｜设有儿童游乐区", "https://wa.me/60125967923 ｜设有儿童游乐区"},
+		{"url glued to chinese separated", "点这里https://waze.com/ul/abc导航", "点这里https://waze.com/ul/abc 导航"},
+		{"url followed by space untouched", "https://wa.me/601 设有", "https://wa.me/601 设有"},
+		{"url in inline code untouched", "`https://x.com/a｜b`", "`https://x.com/a｜b`"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

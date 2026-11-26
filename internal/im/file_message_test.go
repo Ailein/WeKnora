@@ -23,30 +23,48 @@ func (a *attachmentTestAdapter) DownloadFile(context.Context, *IncomingMessage) 
 
 func TestFileMessageQAContent(t *testing.T) {
 	tests := []struct {
-		name string
-		msg  *IncomingMessage
-		want string
+		name   string
+		msg    *IncomingMessage
+		locale string
+		want   string
 	}{
 		{
-			name: "preserves caption",
-			msg:  &IncomingMessage{Content: "请总结这个文件", FileName: "report.pdf"},
-			want: "请总结这个文件",
+			name:   "preserves caption",
+			msg:    &IncomingMessage{Content: "请总结这个文件", FileName: "report.pdf"},
+			locale: "en-US",
+			want:   "请总结这个文件",
 		},
 		{
-			name: "builds query for file-only event",
-			msg:  &IncomingMessage{FileName: "report.pdf"},
-			want: "我上传了文件「report.pdf」。请确认已收到，并告知我接下来可以如何协助。",
+			name:   "builds query for file-only event",
+			msg:    &IncomingMessage{FileName: "report.pdf"},
+			locale: "zh-CN",
+			want:   "我上传了文件「report.pdf」。请确认已收到，并告知我接下来可以如何协助。",
 		},
 		{
-			name: "uses safe name when platform omits filename",
-			msg:  &IncomingMessage{},
-			want: "我上传了文件「未命名文件」。请确认已收到，并告知我接下来可以如何协助。",
+			name:   "uses safe name when platform omits filename",
+			msg:    &IncomingMessage{},
+			locale: "zh-CN",
+			want:   "我上传了文件「未命名文件」。请确认已收到，并告知我接下来可以如何协助。",
+		},
+		{
+			// The stand-in is read as the guest's words: on an English channel a
+			// Chinese sentence would pull the reply into Chinese.
+			name:   "follows an English channel locale",
+			msg:    &IncomingMessage{FileName: "photo.jpg"},
+			locale: "en-US",
+			want:   "I sent you a file: \"photo.jpg\". Please confirm you received it and let me know how you can help.",
+		},
+		{
+			name:   "unsupported locale falls back to Chinese",
+			msg:    &IncomingMessage{FileName: "a.pdf"},
+			locale: "ms-MY",
+			want:   "我上传了文件「a.pdf」。请确认已收到，并告知我接下来可以如何协助。",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := fileMessageQAContent(tt.msg); got != tt.want {
+			if got := fileMessageQAContent(tt.msg, tt.locale); got != tt.want {
 				t.Errorf("fileMessageQAContent() = %q, want %q", got, tt.want)
 			}
 		})
@@ -121,7 +139,7 @@ func TestEmptyIncomingMessageReply(t *testing.T) {
 
 func TestEmptyIncomingMessageReplyAfterFileQAContent(t *testing.T) {
 	msg := &IncomingMessage{MessageType: MessageTypeImage, FileName: "shot.png"}
-	msg.Content = fileMessageQAContent(msg)
+	msg.Content = fileMessageQAContent(msg, "zh-CN")
 	if hint, empty := emptyIncomingMessageReply(msg); empty {
 		t.Fatalf("image after fileMessageQAContent was rejected: hint=%q", hint)
 	}

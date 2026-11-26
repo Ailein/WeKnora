@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // WhatsApp renders its own lightweight markup: *bold*, _italic_, ~strike~,
@@ -18,6 +20,10 @@ var (
 	mdHeading        = regexp.MustCompile(`^\s{0,3}#{1,6}\s+(.*)$`)
 	mdLink           = regexp.MustCompile(`\[([^\]]+)\]\(([^)\s]+)\)`)
 	mdInlineCode     = regexp.MustCompile("`[^`\n]*`")
+	// mdAddress finds a URL or an email address inside a bold span.
+	mdAddress = regexp.MustCompile(`(?i)://|\bwww\.|[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z0-9.-]+|\b[a-z0-9-]+\.[a-z]{2,}/`)
+	// mdGluedURL is a URL run directly followed by a non-ASCII character.
+	mdGluedURL = regexp.MustCompile(`(https?://[!-~]+)([^\x00-\x7F])`)
 )
 
 // protectInlineCode swaps inline `code` spans for placeholders so the markup
@@ -76,13 +82,79 @@ func toWhatsAppMarkup(text string) string {
 			out = append(out, "*"+strings.TrimSpace(restoreInlineCode(inner, codeSpans))+"*")
 			continue
 		}
-		line = mdBoldStars.ReplaceAllString(line, "*$1*")
-		line = mdBoldUnderscore.ReplaceAllString(line, "*$1*")
+		line = whatsAppBold(line, mdBoldStars)
+		line = whatsAppBold(line, mdBoldUnderscore)
 		line = mdStrike.ReplaceAllString(line, "~$1~")
 		line = mdLink.ReplaceAllString(line, "$1 ($2)")
+		line = separateGluedURLs(line)
 		out = append(out, restoreInlineCode(line, codeSpans))
 	}
 	return strings.Join(out, "\n")
+}
+
+// whatsAppBold rewrites the Markdown bold spans re matches into WhatsApp's
+// *bold* — or into plain text wherever WhatsApp would show the asterisks
+// instead of bold: a marker with a letter or ideograph on its outer side
+// (WhatsApp only renders markers set off by whitespace or punctuation, and
+// Chinese sentences have no spaces: 告诉我*分店*，), whitespace on its inner
+// side, or a span around a URL or email address, where the client reads the
+// "*" as part of the address and the link opens the wrong target.
+func whatsAppBold(line string, re *regexp.Regexp) string {
+	matches := re.FindAllStringSubmatchIndex(line, -1)
+	if matches == nil {
+		return line
+	}
+	var b strings.Builder
+	last := 0
+	for _, m := range matches {
+		start, end, inner := m[0], m[1], line[m[2]:m[3]]
+		b.WriteString(line[last:start])
+		if boldRenders(line, start, end, inner) {
+			b.WriteString("*" + inner + "*")
+		} else {
+			b.WriteString(inner)
+		}
+		last = end
+	}
+	b.WriteString(line[last:])
+	return b.String()
+}
+
+func boldRenders(line string, start, end int, inner string) bool {
+	if inner == "" || strings.TrimSpace(inner) != inner || mdAddress.MatchString(inner) {
+		return false
+	}
+	// The line's own start and end count as boundaries.
+	if start > 0 {
+		if before, _ := utf8.DecodeLastRuneInString(line[:start]); !boldBoundary(before) {
+			return false
+		}
+	}
+	if end < len(line) {
+		if after, _ := utf8.DecodeRuneInString(line[end:]); !boldBoundary(after) {
+			return false
+		}
+	}
+	return true
+}
+
+// boldBoundary reports whether r may sit just outside a WhatsApp bold marker:
+// whitespace, ASCII punctuation, or the placeholder of a protected code span.
+func boldBoundary(r rune) bool {
+	if r == '\x00' || unicode.IsSpace(r) {
+		return true
+	}
+	return r < utf8.RuneSelf && (unicode.IsPunct(r) || unicode.IsSymbol(r))
+}
+
+// separateGluedURLs puts a space between a URL and a non-ASCII character
+// written straight after it. Chat clients extend the link over such
+// characters — "https://wa.me/60123｜设有游乐区" opens a URL ending in "｜设有…".
+func separateGluedURLs(line string) string {
+	if !strings.Contains(line, "://") {
+		return line
+	}
+	return mdGluedURL.ReplaceAllString(line, "$1 $2")
 }
 
 func indentOf(line string) int {
