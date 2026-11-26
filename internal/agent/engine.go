@@ -42,6 +42,7 @@ type AgentEngine struct {
 	config               *types.AgentConfig
 	toolRegistry         *agenttools.ToolRegistry
 	chatModel            chat.Chat
+	failoverChatModel    chat.Chat // Takes over when chatModel fails for good; nil once used (failover.go)
 	eventBus             *event.EventBus
 	knowledgeBasesInfo   []*KnowledgeBaseInfo    // Detailed knowledge base information for prompt
 	selectedDocs         []*SelectedDocumentInfo // User-selected documents (via @ mention)

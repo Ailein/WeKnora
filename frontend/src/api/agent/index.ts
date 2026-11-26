@@ -44,6 +44,7 @@ export interface CustomAgentConfig {
 
   // ===== 模型设置 =====
   model_id?: string;
+  failover_model_id?: string;       // 备用模型：主模型重试无效时接着完成这一轮（仅智能推理）
   rerank_model_id?: string;         // ReRank 模型 ID
   temperature?: number;
   max_completion_tokens?: number;   // 0 = 跟随系统默认（快速问答 2048；智能推理 4096，绑沙箱可写文件时 24576）。大于 0 为自定义上限
@@ -137,6 +138,7 @@ export interface CustomAgentConfig {
   rewrite_prompt_user?: string;     // 改写用户提示词模板
   fallback_strategy?: 'fixed' | 'model'; // 兜底策略
   fallback_response?: string;       // 固定兜底回复
+  im_error_reply?: string;          // IM 渠道回答失败时原样发给用户的话；留空用内置道歉语
   fallback_prompt?: string;         // 兜底提示词（模型生成时）
   // 意图提示词：非检索意图（问候、闲聊等）时覆盖主系统提示词
   intent_prompts?: Record<string, string>;

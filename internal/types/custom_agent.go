@@ -178,6 +178,12 @@ type CustomAgentConfig struct {
 	// ===== Model Settings =====
 	// Model ID to use for conversations
 	ModelID string `yaml:"model_id" json:"model_id" extensions:"x-agent"`
+	// FailoverModelID is the chat model that takes over a smart-reasoning turn
+	// when ModelID fails for good: an error, rate limit or stall that its
+	// retries did not clear, or a model that cannot be loaded at all. The turn
+	// continues on it from where it stood, so finished tool calls are not
+	// repeated. Empty disables failover.
+	FailoverModelID string `yaml:"failover_model_id" json:"failover_model_id,omitempty"`
 	// ReRank model ID for retrieval
 	RerankModelID string `yaml:"rerank_model_id" json:"rerank_model_id" extensions:"x-agent"`
 	// Temperature for LLM (0-1)

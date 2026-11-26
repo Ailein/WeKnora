@@ -47,6 +47,7 @@ const (
 	ModelUsageBindingWikiSynthesisModel   ModelUsageBinding = "wiki_synthesis_model"
 	ModelUsageBindingAutoTagModel         ModelUsageBinding = "auto_tag_model"
 	ModelUsageBindingChatModel            ModelUsageBinding = "chat_model"
+	ModelUsageBindingFailoverModel        ModelUsageBinding = "failover_model"
 	ModelUsageBindingRerankModel          ModelUsageBinding = "rerank_model"
 	ModelUsageBindingQueryUnderstandModel ModelUsageBinding = "query_understand_model"
 	ModelUsageBindingFollowUpModel        ModelUsageBinding = "follow_up_model"

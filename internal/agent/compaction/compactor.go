@@ -99,6 +99,15 @@ func New(chatModel chat.Chat, estimator *agenttoken.Estimator, settings Settings
 	return &Compactor{chatModel: chatModel, estimator: estimator, settings: settings.Normalize()}
 }
 
+// UseChatModel points later summaries at model, for a turn that moved to its
+// failover chat model after the one it started with failed. Nil is ignored.
+func (c *Compactor) UseChatModel(model chat.Chat) {
+	if c == nil || model == nil {
+		return
+	}
+	c.chatModel = model
+}
+
 // Settings returns the normalized settings, including the derived threshold.
 func (c *Compactor) Settings() Settings {
 	if c == nil {

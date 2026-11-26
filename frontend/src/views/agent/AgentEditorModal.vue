@@ -573,6 +573,20 @@
             </div>
           </div>
 
+          <!-- 备用模型（智能推理）：主模型报错、限流或卡住且重试无效时接着完成这一轮（internal/agent/failover.go） -->
+          <div v-if="isAgentMode" class="setting-row" data-agent-field="failover_model">
+            <div class="setting-info">
+              <label>{{ $t('agent.editor.failoverModel') }}</label>
+              <p class="desc">{{ $t('agentEditor.desc.failoverModel') }}</p>
+            </div>
+            <div class="setting-control">
+              <ModelSelector model-type="KnowledgeQA" :selected-model-id="formData.config.failover_model_id"
+                :all-models="allModels" clearable
+                @update:selected-model-id="(val: string) => formData.config.failover_model_id = val"
+                @add-model="handleAddModel('llm')" :placeholder="$t('agent.editor.failoverModelPlaceholder')" />
+            </div>
+          </div>
+
           <!-- 温度 -->
           <div class="setting-row">
             <div class="setting-info">
@@ -923,6 +937,18 @@
             </div>
             <div class="setting-control">
               <t-switch v-model="formData.config.enable_rewrite" />
+            </div>
+          </div>
+
+          <!-- IM 渠道回答失败时发给用户的话；留空用内置道歉语（internal/im/reply_text.go） -->
+          <div class="setting-row">
+            <div class="setting-info">
+              <label>{{ $t('agent.editor.imErrorReply') }}</label>
+              <p class="desc">{{ $t('agentEditor.desc.imErrorReply') }}</p>
+            </div>
+            <div class="setting-control">
+              <t-textarea v-model="formData.config.im_error_reply" :autosize="{ minRows: 2, maxRows: 6 }"
+                :maxlength="1000" :placeholder="$t('agent.editor.imErrorReplyPlaceholder')" />
             </div>
           </div>
         </div>
@@ -2900,6 +2926,7 @@ const defaultFormData = {
     context_template: '',
     // 模型设置
     model_id: '',
+    failover_model_id: '',
     rerank_model_id: '',
     temperature: 0.7,
     max_completion_tokens: 0,
@@ -2976,6 +3003,7 @@ const defaultFormData = {
     rewrite_prompt_user: '',
     fallback_strategy: 'model' as 'fixed' | 'model',
     fallback_response: '',
+    im_error_reply: '',
     fallback_prompt: '',
     question_suggestions: {
       starters: {

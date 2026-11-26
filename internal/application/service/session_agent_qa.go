@@ -40,6 +40,38 @@ func modelMaxOutputTokens(m *types.Model) int {
 	return resolved.Capabilities().MaxOutputTokens
 }
 
+// agentFailoverModelID returns the agent's failover chat model when one is set,
+// differs from the model the turn runs on, and is a chat model this workspace
+// can load; otherwise "".
+func (s *sessionService) agentFailoverModelID(
+	ctx context.Context, agent *types.CustomAgent, primaryModelID string,
+) string {
+	if agent == nil {
+		return ""
+	}
+	id := strings.TrimSpace(agent.Config.FailoverModelID)
+	if id == "" || id == primaryModelID {
+		return ""
+	}
+	model, err := s.modelService.GetModelByID(ctx, id)
+	if err != nil || model == nil || model.Type != types.ModelTypeKnowledgeQA {
+		logger.Warnf(ctx, "Failover model %s of agent %s is not an available chat model, ignoring it", id, agent.ID)
+		return ""
+	}
+	return id
+}
+
+// smallerPositive returns the smaller of two limits where zero means unknown.
+func smallerPositive(a, b int) int {
+	if a <= 0 {
+		return b
+	}
+	if b <= 0 {
+		return a
+	}
+	return min(a, b)
+}
+
 // AgentQA performs agent-based question answering with conversation history and streaming support
 // customAgent is optional - if provided, uses custom agent configuration instead of tenant defaults
 // summaryModelID is optional - if provided, overrides the model from customAgent config
@@ -133,8 +165,17 @@ func (s *sessionService) AgentQA(
 	effectiveModelID, modelTenantID, err := s.resolveChatModelID(
 		ctx, req, agentConfig.KnowledgeBases, agentConfig.KnowledgeIDs,
 	)
+	// The failover model (if any) also covers a chat model that cannot be
+	// resolved or loaded at all — deleted, or its provider misconfigured.
+	failoverModelID := s.agentFailoverModelID(ctx, req.CustomAgent, effectiveModelID)
 	if err != nil {
-		return err
+		if failoverModelID == "" {
+			return err
+		}
+		logger.Warnf(ctx, "Chat model of agent %s is unavailable (%v), using failover model %s",
+			req.CustomAgent.ID, err, failoverModelID)
+		effectiveModelID, failoverModelID = failoverModelID, ""
+		modelTenantID, _ = types.TenantIDFromContext(ctx)
 	}
 	if effectiveModelID == "" {
 		logger.Warnf(ctx, "No summary model configured for custom agent %s", req.CustomAgent.ID)
@@ -143,9 +184,23 @@ func (s *sessionService) AgentQA(
 
 	modelCtx := types.WithExecutionTenant(ctx, modelTenantID)
 	summaryModel, err := s.modelService.GetChatModel(modelCtx, effectiveModelID)
+	if err != nil && failoverModelID != "" {
+		logger.Warnf(ctx, "Failed to load chat model %s (%v), using failover model %s",
+			effectiveModelID, err, failoverModelID)
+		effectiveModelID, failoverModelID = failoverModelID, ""
+		summaryModel, err = s.modelService.GetChatModel(modelCtx, effectiveModelID)
+	}
 	if err != nil {
 		logger.Warnf(ctx, "Failed to get chat model: %v", err)
 		return fmt.Errorf("failed to get chat model: %w", err)
+	}
+	var failoverModel chat.Chat
+	if failoverModelID != "" {
+		if failoverModel, err = s.modelService.GetChatModel(modelCtx, failoverModelID); err != nil {
+			logger.Warnf(ctx, "Failover model %s of agent %s cannot be loaded, running without failover: %v",
+				failoverModelID, req.CustomAgent.ID, err)
+			failoverModel, failoverModelID = nil, ""
+		}
 	}
 
 	// The model's own metadata decides two things the agent cannot guess: how
@@ -159,6 +214,20 @@ func (s *sessionService) AgentQA(
 			agentModelSupportsVision = modelInfo.Parameters.SupportsVision
 			modelContextWindow = modelInfo.Parameters.ContextWindow
 			agentConfig.ModelMaxOutputTokens = modelMaxOutputTokens(modelInfo)
+		}
+	}
+	// The failover model must be able to take the same turn over, so the turn
+	// is shaped for the weaker of the two: images are handed over as the VLM's
+	// description unless both models can see them (and a VLM is there to
+	// describe them), and history and output are sized for the smaller window.
+	if failoverModel != nil {
+		if info, err := s.modelService.GetModelByID(modelCtx, failoverModelID); err == nil && info != nil {
+			if agentModelSupportsVision && !info.Parameters.SupportsVision && agentConfig.VLMModelID != "" {
+				logger.Infof(ctx, "Failover model %s cannot see images; describing images for both models", failoverModelID)
+				agentModelSupportsVision = false
+			}
+			modelContextWindow = smallerPositive(modelContextWindow, info.Parameters.ContextWindow)
+			agentConfig.ModelMaxOutputTokens = smallerPositive(agentConfig.ModelMaxOutputTokens, modelMaxOutputTokens(info))
 		}
 	}
 	agentConfig.ChatModelSupportsVision = agentModelSupportsVision
@@ -318,6 +387,12 @@ func (s *sessionService) AgentQA(
 	if err != nil {
 		logger.Errorf(ctx, "Failed to create agent engine: %v", err)
 		return err
+	}
+	if failoverModel != nil {
+		if failover, ok := engine.(interface{ SetFailoverChatModel(chat.Chat) }); ok {
+			failover.SetFailoverChatModel(failoverModel)
+			logger.Infof(ctx, "Failover chat model for this turn: %s", failoverModelID)
+		}
 	}
 
 	// Recall long-term memory for this turn. Like the RAG path this is a

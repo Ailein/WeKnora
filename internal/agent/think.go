@@ -669,6 +669,9 @@ func (e *AgentEngine) callLLMWithRetry(
 		)
 	}
 	if errors.Is(err, agenttools.ErrProtocolArtifact) {
+		if e.switchToFailoverModel(ctx, round, err) {
+			return e.callLLMWithRetry(ctx, messagesPtr, tools, state, query, iteration, sessionID, runtimeNotices...)
+		}
 		return nil, fmt.Errorf("model response remained invalid after recovery: %w", err)
 	}
 
@@ -685,11 +688,17 @@ func (e *AgentEngine) callLLMWithRetry(
 		response, err = e.streamThinkingToEventBus(ctx, messages, tools, iteration, sessionID, runtimeNotices...)
 	}
 	if err != nil && isTransientError(err) {
-		// Retry transient errors (timeout, rate limit, server errors) up to maxLLMRetries times
-		for retry := 1; retry <= maxLLMRetries; retry++ {
+		// Retry transient errors (timeout, rate limit, server errors) up to
+		// maxLLMRetries times — fewer while a failover model is waiting, which
+		// answers sooner than a provider that is limiting or stalling.
+		retries := maxLLMRetries
+		if e.failoverChatModel != nil {
+			retries = primaryRetriesBeforeFailover(err)
+		}
+		for retry := 1; retry <= retries; retry++ {
 			retryDelay := llmRetryDelay(err, retry)
 			logger.Warnf(ctx, "[Agent][Round-%d] LLM transient error (attempt %d/%d), retrying in %v: %v",
-				round, retry, maxLLMRetries, retryDelay, err)
+				round, retry, retries, retryDelay, err)
 			// A stop pressed during the backoff ends the turn now rather than
 			// after the delay and one more doomed request.
 			select {
@@ -730,6 +739,13 @@ func (e *AgentEngine) callLLMWithRetry(
 			logger.Warnf(ctx, "[Agent][Round-%d] Reminder retry still produced no tool calls (err=%v); accepting the buffered answer",
 				round, retryErr)
 		}
+	}
+	// The primary is out of retries. A configured failover model takes the
+	// same round over — with its own retries, overflow recovery and forced
+	// tool choice — before the turn degrades or fails. It is used once, so
+	// this recursion is at most one level deep.
+	if err != nil && e.switchToFailoverModel(ctx, round, err) {
+		return e.callLLMWithRetry(ctx, messagesPtr, tools, state, query, iteration, sessionID, runtimeNotices...)
 	}
 	if err != nil {
 		logger.Errorf(ctx, "[Agent][Round-%d] LLM call failed: %v", round, err)
