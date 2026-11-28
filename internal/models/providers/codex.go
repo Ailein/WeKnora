@@ -35,9 +35,19 @@ const CodexID = "codex"
 const CodexBaseURL = "https://chatgpt.com/backend-api/codex"
 
 // CodexModels lists the models the subscription channel serves, first one
-// being the editor's default. The live list (codexauth.ListModels) supersedes
-// it in the editor whenever the backend is reachable.
+// being the editor's default, in the order of codex-cli 0.172.0's bundled
+// catalog (codex-rs/models-manager/models.json, listable entries by
+// priority). The live list (codexauth.ListModels) supersedes it in the
+// editor whenever the backend is reachable; it also drops what the account's
+// plan does not include (the gpt-6.2 models are not on the free plan).
 var CodexModels = []string{
+	"gpt-6.2-sol",
+	"gpt-6.2-astra",
+	"gpt-6.1-terra",
+	"gpt-6.1-sol",
+	"gpt-6-astra",
+	"gpt-6-sol",
+	"gpt-6-luna",
 	"gpt-5.6-sol",
 	"gpt-5.6-terra",
 	"gpt-5.6-luna",
@@ -50,10 +60,10 @@ func NewCodexProvider() *Definition {
 		ID:    CodexID,
 		Name:  "OpenAI Codex (ChatGPT subscription)",
 		Names: map[string]string{"zh-CN": "OpenAI Codex（ChatGPT 订阅）"},
-		Description: "ChatGPT Plus/Pro subscription via Codex OAuth: gpt-5.6-sol, gpt-5.6-terra, " +
-			"gpt-5.6-luna, gpt-5.5 (chat and vision)",
+		Description: "ChatGPT Plus/Pro subscription via Codex OAuth: gpt-6.2-sol, gpt-6.1-terra, " +
+			"gpt-6-astra, gpt-5.6-sol, gpt-5.5, etc. (chat and vision)",
 		Descriptions: map[string]string{
-			"zh-CN": "通过 ChatGPT 账号授权（Codex OAuth）使用 Plus/Pro 订阅额度：gpt-5.6-sol、gpt-5.6-terra、gpt-5.6-luna、gpt-5.5（对话与视觉）",
+			"zh-CN": "通过 ChatGPT 账号授权（Codex OAuth）使用 Plus/Pro 订阅额度：gpt-6.2-sol、gpt-6.1-terra、gpt-6-astra、gpt-5.6-sol、gpt-5.5 等（对话与视觉）",
 		},
 		Website: "https://chatgpt.com/codex",
 		Icon:    openaiIcon,

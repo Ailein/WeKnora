@@ -35,36 +35,50 @@ var codexThinkingLevels = api.ThinkingLevelMap{
 	api.ReasoningMax:     nil,
 }
 
+// codexCatalogSource documents the subscription models OpenAI's API catalog
+// does not list (gpt-6.2-sol, gpt-6.1-terra, …): codex-cli's bundled catalog.
+const codexCatalogSource = "https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/models-manager/models.json"
+
+// codexFamilies are the OpenAI family rules the subscription catalog
+// carries, so a model only the live list knows (gpt-5.4, gpt-6.3, …) still
+// resolves as a reasoning vision model. A rule missing upstream gets a stub.
+var codexFamilies = []struct{ match, name string }{
+	{"gpt-6*", "GPT-6 family"},
+	{"gpt-5*", "GPT-5 family"},
+}
+
 // codexCatalog derives the subscription catalog from OpenAI's reviewed
-// metadata for the same models, so upstream catalog updates flow through. A
-// gpt-5* family rule keeps models the live list adds (gpt-5.4, …) resolving
-// as reasoning vision models.
+// metadata for the same models, so upstream catalog updates flow through.
 func codexCatalog() []models.ModelSpec {
 	byID := map[string]models.ModelSpec{}
-	var family *models.ModelSpec
+	families := map[string]models.ModelSpec{}
 	for _, m := range catalog.BuiltinModels(providers.OpenaiID) {
 		if catalog.EntryType(m.Type) != types.ModelTypeKnowledgeQA {
 			continue
 		}
 		if m.ID != "" {
 			byID[strings.ToLower(m.ID)] = m
-		} else if strings.EqualFold(m.Match, "gpt-5*") {
-			rule := m
-			family = &rule
+		} else if m.Match != "" {
+			families[strings.ToLower(m.Match)] = m
 		}
 	}
-	out := make([]models.ModelSpec, 0, len(providers.CodexModels)+1)
+	out := make([]models.ModelSpec, 0, len(providers.CodexModels)+len(codexFamilies))
 	for _, id := range providers.CodexModels {
 		m, ok := byID[id]
 		if !ok {
-			m = models.ModelSpec{ID: id, Reasoning: true, Input: []string{"text", "image"}}
+			m = models.ModelSpec{ID: id, Reasoning: true, Input: []string{"text", "image"}, Source: codexCatalogSource}
 		}
 		out = append(out, codexEntry(m))
 	}
-	if family == nil {
-		family = &models.ModelSpec{Name: "GPT-5 family", Match: "gpt-5*", Reasoning: true, Input: []string{"text", "image"}}
+	for _, f := range codexFamilies {
+		rule, ok := families[f.match]
+		if !ok {
+			rule = models.ModelSpec{Name: f.name, Match: f.match, Reasoning: true,
+				Input: []string{"text", "image"}, Source: codexCatalogSource}
+		}
+		out = append(out, codexEntry(rule))
 	}
-	return append(out, codexEntry(*family))
+	return out
 }
 
 func codexEntry(m models.ModelSpec) models.ModelSpec {

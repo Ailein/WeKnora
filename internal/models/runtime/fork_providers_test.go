@@ -37,8 +37,8 @@ func TestCodexVendorRegisteredWithSubscriptionCatalog(t *testing.T) {
 		t.Errorf("VLM picker lists %d models, want every subscription model", len(vlms))
 	}
 
-	// A model only the live list knows still resolves through the family rule.
-	for _, name := range append([]string{"gpt-5.4-mini"}, providers.CodexModels...) {
+	// A model only the live list knows still resolves through a family rule.
+	for _, name := range append([]string{"gpt-5.4-mini", "gpt-6.3-terra"}, providers.CodexModels...) {
 		r, err := modelruntime.Resolve(modelruntime.Ref{Provider: providers.CodexID, Model: name})
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)

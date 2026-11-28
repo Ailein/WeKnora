@@ -12,11 +12,11 @@ import (
 )
 
 // modelsClientVersion is the codex-cli version reported to the /models
-// endpoint, which rejects requests below each model's minimal_client_version.
-// Bump alongside official CLI releases when upstream raises the floor — a
-// stale value degrades model listing to the static fallback, chat is
-// unaffected.
-const modelsClientVersion = "0.149.0"
+// endpoint, which leaves out every model whose minimal_client_version is
+// above it. Bump alongside official CLI releases when upstream ships new
+// models — a stale value silently hides them from the editor (0.149.0 hid
+// the whole gpt-6 line, which needs 0.153.0–0.166.0); chat is unaffected.
+const modelsClientVersion = "0.172.0"
 
 // UpstreamModel is one entry of the ChatGPT-backend Codex model catalog.
 type UpstreamModel struct {
