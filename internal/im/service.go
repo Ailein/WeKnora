@@ -367,6 +367,13 @@ type Service struct {
 	// Uses Redis ZSET when available, falls back to local sliding window.
 	rateLimiter  *ratelimit.Limiter
 	rateLimitMax int
+	// rateLimitWindow paces the "too many messages" notice: one per window.
+	rateLimitWindow time.Duration
+
+	// loopGuard pauses the bot on conversations that look like a loop with
+	// another automated sender; created lazily (see Service.loops).
+	loopGuardOnce sync.Once
+	loopGuard     *loopGuard
 
 	// inflight tracks in-progress QA requests, keyed by userKey
 	// ("channelID:userID:chatID"). Allows /stop to abort a running request
@@ -947,6 +954,7 @@ func NewService(
 		adapterFactories: make(map[string]AdapterFactory),
 		rateLimiter:      ratelimit.New(redisClient, RedisKeyRateLimit, rlWindow, instanceID),
 		rateLimitMax:     rlMax,
+		rateLimitWindow:  rlWindow,
 		redis:            redisClient,
 		instanceID:       instanceID,
 		stopCh:           make(chan struct{}),
@@ -1892,13 +1900,18 @@ func (s *Service) HandleMessage(ctx context.Context, msg *IncomingMessage, chann
 	// always retains control over the bot even under heavy messaging.
 	isCommand := s.cmdRegistry.IsRegistered(msg.Content)
 	if !isCommand {
-		rateLimitKey := makeUserKey(channelID, msg.UserID, msg.ChatID, threadID)
+		rateLimitKey := peerRateLimitKey(channel, msg)
 		if !s.rateLimiter.Allow(ctx, rateLimitKey, s.rateLimitMax) {
 			logger.Warnf(ctx, "[IM] Rate limited: channel=%s user=%s chat=%s", channelID, msg.UserID, msg.ChatID)
-			_ = adapter.SendReply(ctx, msg, &ReplyMessage{
-				Content: "您的消息发送过于频繁，请稍后再试。",
-				IsFinal: true,
-			})
+			// One notice per window, and none while the peer is paused as a
+			// suspected bot: answering every over-limit message would turn the
+			// notice itself into a loop with an automated sender.
+			if s.loops().allowNotice(rateLimitNoticeKey(rateLimitKey), s.rateLimitNoticeInterval()) {
+				_ = adapter.SendReply(ctx, msg, &ReplyMessage{
+					Content: "您的消息发送过于频繁，请稍后再试。",
+					IsFinal: true,
+				})
+			}
 			return nil
 		}
 	}
@@ -2004,9 +2017,21 @@ func (s *Service) HandleMessage(ctx context.Context, msg *IncomingMessage, chann
 	// can consume the message.
 	s.rememberPeerName(sessionCtx, channelSession, msg.UserName)
 
+	// A bot-loop pause (below) lifts early when the peer writes again after a
+	// quiet spell, the way a person does and a looping bot does not.
+	s.loopPauseLiftGate(sessionCtx, channelSession, session, msg)
+
 	// Human takeover: when an operator holds the conversation, record the
 	// message for the console and stay silent — no QA, no reply of any kind.
 	if s.takeoverGate(sessionCtx, channelSession, session, msg) {
+		return nil
+	}
+
+	// Bot-loop guard: a peer behaving like a machine (another bot answering
+	// every reply, the same text again and again, more messages than a guest
+	// sends) pauses the bot for this conversation — silently, since any reply
+	// would keep the loop going.
+	if s.loopGuardGate(sessionCtx, channel, channelSession, session, msg) {
 		return nil
 	}
 
@@ -2229,6 +2254,13 @@ func (s *Service) executeQARequest(req *qaRequest) {
 	if err != nil {
 		logger.Errorf(ctx, "[IM] QA failed: %v, sending fallback reply", err)
 		answer = imLocalizedFailureReply(ctx, err, req.msg.Content, req.agent)
+	} else if isNoReplyAnswer(answer) {
+		// The agent judged the message needs no reply (an automated notice, a
+		// bare "ok"): send nothing — the stored answer keeps the marker.
+		logger.Infof(ctx, "[IM] No reply by agent decision: platform=%s session=%s user=%s",
+			req.msg.Platform, req.session.ID, req.msg.UserID)
+		s.noteBotAnswerOutcome(ctx, req.channel, req.session, req.msg, req.adapter, false)
+		return
 	}
 
 	// An operator who took over while QA ran now owns the conversation: the
@@ -2253,6 +2285,7 @@ func (s *Service) executeQARequest(req *qaRequest) {
 		logger.Errorf(ctx, "[IM] Send reply failed: %v", sendErr)
 		return
 	}
+	s.loops().noteReplySent(req.session.ID, req.msg)
 	// After the answer went out, so a triggered handoff notice follows it.
 	s.noteBotAnswerOutcome(ctx, req.channel, req.session, req.msg, req.adapter, err != nil)
 
@@ -2321,6 +2354,7 @@ func (s *Service) handleMessageFullOutput(
 	}
 
 	if finalizeErr == nil || fallbackErr == nil {
+		s.loops().noteReplySent(session.ID, msg)
 		// After the answer went out, so a triggered handoff notice follows it.
 		s.noteBotAnswerOutcome(ctx, channel, session, msg, adapter, qaErr != nil)
 		logger.Infof(
@@ -3192,6 +3226,9 @@ loop:
 		logger.Warnf(ctx, "[IM] Failed to update assistant message: %v", err)
 	}
 	s.noteInboxActivity(ctx, session.ID, inboxNote{Role: InboxRoleAssistant, Preview: answer})
+	if finalizeErr == nil || fallbackErr == nil {
+		s.loops().noteReplySent(session.ID, msg)
+	}
 
 	// After the answer went out, so a triggered handoff notice follows it.
 	s.noteBotAnswerOutcome(ctx, channel, session, msg, adapter, answerFailed)
@@ -3209,6 +3246,11 @@ func (s *Service) fallbackNonStream(ctx context.Context, channel *IMChannel, msg
 	if err != nil {
 		logger.Errorf(ctx, "[IM] QA fallback failed: %v", err)
 		answer = imLocalizedFailureReply(ctx, err, msg.Content, customAgent)
+	} else if isNoReplyAnswer(answer) {
+		logger.Infof(ctx, "[IM] No reply by agent decision: platform=%s session=%s user=%s",
+			msg.Platform, session.ID, msg.UserID)
+		s.noteBotAnswerOutcome(ctx, channel, session, msg, adapter, false)
+		return nil
 	}
 
 	outCtx := imOutboundContext(ctx)
@@ -3219,6 +3261,7 @@ func (s *Service) fallbackNonStream(ctx context.Context, channel *IMChannel, msg
 	if sendErr := adapter.SendReply(outCtx, msg, &ReplyMessage{Content: outbound, Attachments: mediaAttachments, IsFinal: true}); sendErr != nil {
 		return sendErr
 	}
+	s.loops().noteReplySent(session.ID, msg)
 	s.noteBotAnswerOutcome(ctx, channel, session, msg, adapter, err != nil)
 	return nil
 }

@@ -358,6 +358,9 @@ func TestParseMessageLocation(t *testing.T) {
 	if in.Content != want {
 		t.Errorf("Content = %q, want %q", in.Content, want)
 	}
+	if in.Extra["raw_msgtype"] != "location" {
+		t.Errorf(`Extra["raw_msgtype"] = %q, want "location" (rendered text, not typed)`, in.Extra["raw_msgtype"])
+	}
 
 	// Live location shares carry coordinates only.
 	evt = msgEvent(peer, peer, &waE2E.Message{LiveLocationMessage: &waE2E.LiveLocationMessage{

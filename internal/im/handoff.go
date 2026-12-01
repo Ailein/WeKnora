@@ -42,6 +42,9 @@ const (
 
 	HandoffReasonKeyword  = "keyword"
 	HandoffReasonFallback = "fallback"
+	// HandoffReasonBotLoop: the loop guard paused the bot because the peer
+	// behaves like an automated sender (see loopguard.go).
+	HandoffReasonBotLoop = "bot_loop"
 
 	HandoffWebhookGeneric  = "generic"
 	HandoffWebhookWeCom    = "wecom"
@@ -405,6 +408,8 @@ type HandoffNotification struct {
 	Reason        string    `json:"reason"`
 	Keyword       string    `json:"keyword,omitempty"`
 	FallbackCount int       `json:"fallback_count,omitempty"`
+	LoopSignal    string    `json:"loop_signal,omitempty"`
+	PauseMinutes  int       `json:"pause_minutes,omitempty"`
 	Platform      string    `json:"platform"`
 	ChannelID     string    `json:"channel_id"`
 	ChannelName   string    `json:"channel_name"`
@@ -425,6 +430,9 @@ func handoffNotificationText(n HandoffNotification) string {
 	switch n.Reason {
 	case HandoffReasonFallback:
 		fmt.Fprintf(&b, "原因：机器人连续 %d 条消息未能回答\n", n.FallbackCount)
+	case HandoffReasonBotLoop:
+		fmt.Fprintf(&b, "原因：对方疑似自动程序（%s），已暂停自动回复 %s，期间不会向对方发送任何消息\n",
+			loopSignalLabel(n.LoopSignal), formatLoopPause(n.PauseMinutes))
 	default:
 		fmt.Fprintf(&b, "原因：用户消息命中关键词「%s」\n", n.Keyword)
 	}

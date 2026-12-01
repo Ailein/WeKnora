@@ -304,10 +304,13 @@ func (a *Adapter) parseMessage(ctx context.Context, v *events.Message) *im.Incom
 
 	msg := v.Message
 	text := extractText(msg)
+	rawType := ""
 	if text == "" {
 		// Location pins carry no text; render the coordinates so the agent
 		// can feed them straight into distance/nearest-store tools.
-		text = locationText(msg)
+		if text = locationText(msg); text != "" {
+			rawType = "location"
+		}
 	}
 	image := msg.GetImageMessage()
 	document := msg.GetDocumentMessage()
@@ -350,6 +353,11 @@ func (a *Adapter) parseMessage(ctx context.Context, v *events.Message) *im.Incom
 			extraChatJID:   info.Chat.String(),
 			extraSenderJID: info.Sender.String(),
 		},
+	}
+	if rawType != "" {
+		// The text was rendered here, not typed: the loop guard must not read
+		// a one-tap location share as an instant typed answer.
+		incoming.Extra["raw_msgtype"] = rawType
 	}
 	if isGroup {
 		incoming.ChatType = im.ChatTypeGroup

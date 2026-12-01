@@ -174,6 +174,9 @@ func (s *Service) SetSessionHandling(
 	if err := s.db.Model(&ChannelSession{}).Where("id = ?", cs.ID).Updates(updates).Error; err != nil {
 		return nil, fmt.Errorf("update handling mode: %w", err)
 	}
+	// An operator's decision replaces any bot-loop pause: their takeover never
+	// lifts early, and handing back to the bot vouches for the peer.
+	s.loops().endPause(cs.SessionID, mode == HandlingModeBot)
 
 	if mode == HandlingModeHuman {
 		// A turn already queued or running for this peer would answer on top
@@ -319,6 +322,9 @@ func (s *Service) takeoverGate(ctx context.Context, cs *ChannelSession, session 
 // bot resume mid-dialogue. No-op unless the live conversation is in human mode
 // with a bounded window. Best-effort: the reply already succeeded.
 func (s *Service) extendTakeoverAfterManualReply(ctx context.Context, tenantID uint64, sessionID string) {
+	// The operator is in the conversation now: a bot-loop pause no longer
+	// lifts on its own.
+	s.loops().endPause(sessionID, false)
 	cs, err := s.resolveLiveChannelSession(ctx, tenantID, sessionID)
 	if err != nil {
 		if !errors.Is(err, ErrHandlingNotIMSession) && !errors.Is(err, ErrHandlingConversationGone) {
