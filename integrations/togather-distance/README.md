@@ -2,7 +2,7 @@
 
 Stdio MCP server exposing one tool, `togather_nearest_store`: resolve a guest
 location (address / postcode / Google Maps link / WhatsApp location pin /
-`lat,lng`) and rank the 13 Togather Cafe outlets in `stores.json` by
+`lat,lng`) and rank all the Togather Cafe outlets (16 as of 2026-11) in `stores.json` by
 straight-line distance. Geocoding via OpenStreetMap Nominatim (free, no key;
 ~1 req/s fair-use — switch to a paid geocoder if traffic grows).
 

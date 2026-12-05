@@ -117,6 +117,33 @@
       "lat": 1.5176508,
       "lng": 103.6715487,
       "maps_url": "https://maps.app.goo.gl/ywJSnLPMa1FYiwZ36"
+    },
+    {
+      "id": 14,
+      "name": "Rawang",
+      "state": "Selangor",
+      "address": "12-1 & 13-1 (Ground Floor), Jalan Anggun City 1, Pusat Komersial Anggun City, Taman Anggun, 48000 Rawang, Selangor",
+      "lat": 3.3180213,
+      "lng": 101.5357518,
+      "maps_url": "https://maps.app.goo.gl/2yLrpxE8waryF3fw8"
+    },
+    {
+      "id": 15,
+      "name": "Permas Jaya",
+      "state": "Johor",
+      "address": "Lot 205902, Jalan Permas Utara, Bandar Baru Permas Jaya, 81750 Masai, Johor",
+      "lat": 1.5131307,
+      "lng": 103.8181615,
+      "maps_url": "https://maps.app.goo.gl/2MmunUFfVFXwPpYV7"
+    },
+    {
+      "id": 16,
+      "name": "Leisure Mall",
+      "state": "Kuala Lumpur",
+      "address": "Lot L2-72 & 73, Level 2, Cheras Leisure Mall, Jalan Manis 2, Taman Segar, Cheras, 56100 Kuala Lumpur",
+      "lat": 3.0906129,
+      "lng": 101.7422605,
+      "maps_url": "https://www.google.com/maps/search/?api=1&query=3.0906129,101.7422605"
     }
   ]
 }

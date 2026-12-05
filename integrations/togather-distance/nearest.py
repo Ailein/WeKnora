@@ -1,7 +1,7 @@
 """Nearest Togather outlet lookup.
 
 Resolves a guest-supplied origin (address, postcode, Google Maps share link,
-WhatsApp location pin "lat,lng") to coordinates, then ranks the 13 stores in
+WhatsApp location pin "lat,lng") to coordinates, then ranks all the stores in
 stores.json by great-circle distance. Geocoding uses OpenStreetMap Nominatim
 (free, no API key); swap in a routing API here if driving distance is ever
 needed.
@@ -185,11 +185,12 @@ def _format_km(km: float) -> str:
 def find_nearest(origin: str, limit: int = 3) -> dict:
     """Rank all stores by distance from origin. Returns the full result dict;
     raises GeocodeError when the origin cannot be resolved."""
-    limit = max(1, min(13, int(limit)))
     (lat, lng), source = resolve_origin(origin)
 
     with STORES_FILE.open() as f:
         data = json.load(f)
+    # Capped by the store count, so adding an outlet only touches stores.json.
+    limit = max(1, min(len(data["stores"]), int(limit)))
 
     results = []
     for s in data["stores"]:

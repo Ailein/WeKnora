@@ -60,9 +60,11 @@ TOOL = {
             "limit": {
                 "type": "number",
                 "minimum": 1,
-                "maximum": 13,
                 "default": 3,
-                "description": "Number of nearest outlets to return. Default 3, max 13.",
+                "description": (
+                    "Number of nearest outlets to return. Default 3; capped "
+                    "at the number of outlets."
+                ),
             },
         },
         "required": ["origin"],
