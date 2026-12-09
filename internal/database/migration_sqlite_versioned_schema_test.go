@@ -72,10 +72,10 @@ var versionedSQLiteColumns = map[string][]string{
 		"host_workspace_dir",       // 000029
 		"owner_auth_source",        // 000046
 	},
-	"session_sandbox_assignments": {"released_at", "cleanup_due_at"}, // 000047
-	"tenant_invitations":          {"token", "accepted_count"},       // 000054
-	"embed_channels":              {"allow_memory"},                  // 000060
-	"im_channels":                 {"locale", "handoff_config"},      // 000030, fork 000055
+	"session_sandbox_assignments": {"released_at", "cleanup_due_at"},              // 000047
+	"tenant_invitations":          {"token", "accepted_count"},                    // 000054
+	"embed_channels":              {"allow_memory"},                               // 000060
+	"im_channels":                 {"locale", "handoff_config", "browser_config"}, // 000030, fork 000055, 000057
 	"im_channel_sessions": {
 		"handling_mode", "handling_expires_at", "handling_timeout_minutes", // fork 000054
 		"consecutive_failures", "handoff_notified_at", // fork 000055
@@ -96,7 +96,7 @@ var versionedSQLiteColumns = map[string][]string{
 	}, // 000028
 }
 
-const expectedSQLiteMigrationVersion = 56
+const expectedSQLiteMigrationVersion = 57
 
 func TestSQLiteMigrationsCreateVersionedSchema(t *testing.T) {
 	repoRoot := sqliteRepoRoot(t)

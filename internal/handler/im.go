@@ -156,6 +156,7 @@ func (h *IMHandler) CreateIMChannel(c *gin.Context) {
 		KnowledgeBaseID string     `json:"knowledge_base_id"`
 		Credentials     types.JSON `json:"credentials"`
 		HandoffConfig   types.JSON `json:"handoff_config"`
+		BrowserConfig   types.JSON `json:"browser_config"`
 		Enabled         *bool      `json:"enabled"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -176,6 +177,11 @@ func (h *IMHandler) CreateIMChannel(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	browserConfig, err := buildIMBrowserConfig(c.Request.Context(), req.Platform, req.BrowserConfig, nil)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 
 	channel := &im.IMChannel{
 		TenantID:      tenantID,
@@ -188,6 +194,7 @@ func (h *IMHandler) CreateIMChannel(c *gin.Context) {
 		SessionMode:   req.SessionMode,
 		Credentials:   req.Credentials,
 		HandoffConfig: req.HandoffConfig,
+		BrowserConfig: browserConfig,
 		Enabled:       true,
 	}
 	// The route guard passes an agent it cannot find in this workspace; both
@@ -330,6 +337,7 @@ func (h *IMHandler) UpdateIMChannel(c *gin.Context) {
 		KnowledgeBaseID *string    `json:"knowledge_base_id"`
 		Credentials     types.JSON `json:"credentials"`
 		HandoffConfig   types.JSON `json:"handoff_config"`
+		BrowserConfig   types.JSON `json:"browser_config"`
 		Enabled         *bool      `json:"enabled"`
 		AgentID         *string    `json:"agent_id"`
 	}
@@ -392,6 +400,14 @@ func (h *IMHandler) UpdateIMChannel(c *gin.Context) {
 	if req.HandoffConfig != nil {
 		channel.HandoffConfig = req.HandoffConfig
 	}
+	if req.BrowserConfig != nil {
+		browserConfig, err := buildIMBrowserConfig(c.Request.Context(), channel.Platform, req.BrowserConfig, channel.BrowserConfig)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		channel.BrowserConfig = browserConfig
+	}
 	if req.Enabled != nil {
 		channel.Enabled = *req.Enabled
 	}
@@ -417,6 +433,22 @@ func (h *IMHandler) UpdateIMChannel(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"data": channel})
+}
+
+// buildIMBrowserConfig validates a submitted browser_config. Switching it on
+// binds the channel to the saving member's paired browser, so only a signed-in
+// member (not an API key) can do it. While it stays on, later saves by anyone
+// keep that member: editing the channel name must not move whose browser it
+// drives. Switching it off and on again rebinds it to whoever does that.
+func buildIMBrowserConfig(ctx context.Context, platform string, raw, current types.JSON) (types.JSON, error) {
+	if len(raw) == 0 {
+		return types.JSON("{}"), nil
+	}
+	userID, _ := types.UserIDFromContext(ctx)
+	if prev := im.ParseChannelBrowserConfig(current); prev.Enabled && prev.OwnerUserID != "" {
+		userID = prev.OwnerUserID
+	}
+	return im.BuildChannelBrowserConfig(platform, raw, userID)
 }
 
 func normalizeIMLocale(locale string) (string, error) {

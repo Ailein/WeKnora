@@ -87,6 +87,7 @@ func newLifecycleTestDB(t *testing.T) *gorm.DB {
 		session_mode TEXT NOT NULL DEFAULT 'user',
 		credentials TEXT NOT NULL DEFAULT '{}',
 		handoff_config TEXT NOT NULL DEFAULT '{}',
+		browser_config TEXT NOT NULL DEFAULT '{}',
 		created_at DATETIME,
 		updated_at DATETIME,
 		deleted_at DATETIME

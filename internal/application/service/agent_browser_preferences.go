@@ -8,10 +8,14 @@ import (
 )
 
 // Read the current caller's stored preference at engine creation, never the
-// shared agent owner's preference or a browser/client-supplied user ID.
+// shared agent owner's preference or a browser/client-supplied user ID. An IM
+// turn has no member of its own; it reads the member whose browser it borrows.
 func (s *agentService) browserSearchInstructions(ctx context.Context) (string, error) {
 	id, _ := types.UserIDFromContext(ctx)
-	if s.userRepo == nil || id == "" {
+	if owner, ok := types.BrowserOwnerFromContext(ctx); ok {
+		id = owner
+	}
+	if s.userRepo == nil || id == "" || types.IsSyntheticUserID(id) {
 		return types.DefaultBrowserSearchInstructions, nil
 	}
 	user, err := s.userRepo.GetUserByID(ctx, id)

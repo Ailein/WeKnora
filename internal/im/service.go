@@ -2221,6 +2221,10 @@ func (s *Service) executeQARequest(req *qaRequest) {
 		)
 	}
 
+	// An allowlisted sender on a channel that opted in drives the local
+	// browser of the member who enabled it; every QA path below inherits ctx.
+	ctx = withChannelBrowser(ctx, req.channel, req.msg)
+
 	// Determine output mode from channel config.
 	streamDisabled := req.channel.OutputMode == "full"
 
@@ -3098,6 +3102,7 @@ func (s *Service) handleMessageStream(ctx context.Context, channel *IMChannel, m
 		var err error
 		req := buildIMQARequest(session, msg.Content, assistantMsg.ID, userMsg.ID, customAgent, kbIDs, msg.Quote, attachments)
 		req.ImageURLs = imageURLs
+		req.LocalBrowserEnabled = useAgent && imBrowserEnabled(qaCtx)
 		if req.QuotedContext != "" {
 			logger.Debugf(qaCtx, "[IM] QuotedContext set: length=%d", len(req.QuotedContext))
 		}
@@ -3422,6 +3427,7 @@ func (s *Service) runQA(ctx context.Context, session *types.Session, query strin
 		var err error
 		req := buildIMQARequest(session, query, assistantMsg.ID, userMsg.ID, customAgent, kbIDs, quote, attachments)
 		req.ImageURLs = imageURLs
+		req.LocalBrowserEnabled = useAgent && imBrowserEnabled(ctx)
 		if req.QuotedContext != "" {
 			logger.Debugf(ctx, "[IM] QuotedContext set: length=%d", len(req.QuotedContext))
 		}

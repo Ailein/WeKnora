@@ -349,6 +349,14 @@ export function getAgentTools() {
 
 // 转人工触发器配置：关键词/连续未答阈值触发人工接管并通知运营。
 // 与后端 internal/im/handoff.go 的 HandoffConfig 对应。
+/** 渠道「本机浏览器」设置：白名单里的发送人可以让智能体使用 owner 已配对的浏览器。 */
+export interface IMBrowserConfig {
+  enabled?: boolean;
+  allow_from?: string[];
+  /** 由服务端写入：打开此项的成员。 */
+  owner_user_id?: string;
+}
+
 export interface IMHandoffConfig {
   enabled?: boolean;
   keywords?: string[];
@@ -374,6 +382,7 @@ export interface IMChannel {
   knowledge_base_id?: string;
   credentials: Record<string, any>;
   handoff_config?: IMHandoffConfig;
+  browser_config?: IMBrowserConfig;
   created_at?: string;
   updated_at?: string;
 }

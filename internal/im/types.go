@@ -32,7 +32,10 @@ type IMChannel struct {
 	// HandoffConfig holds the automatic human-handoff trigger settings
 	// (keywords, fallback threshold, auto-reply, notification webhook).
 	// See HandoffConfig / ParseHandoffConfig in handoff.go for the shape.
-	HandoffConfig types.JSON     `json:"handoff_config" gorm:"type:jsonb;not null;default:'{}'"`
+	HandoffConfig types.JSON `json:"handoff_config" gorm:"type:jsonb;not null;default:'{}'"`
+	// BrowserConfig lets allowlisted senders drive a member's paired local
+	// browser. See ChannelBrowserConfig in browser.go for the shape.
+	BrowserConfig types.JSON     `json:"browser_config" gorm:"type:jsonb;not null;default:'{}'"`
 	CreatedAt     time.Time      `json:"created_at"`
 	UpdatedAt     time.Time      `json:"updated_at"`
 	DeletedAt     gorm.DeletedAt `json:"deleted_at"  gorm:"index"`
@@ -66,6 +69,9 @@ type IMChannelSummary struct {
 	// HandoffConfig is safe to expose on all platforms: it holds operator
 	// trigger settings, not platform secrets, and the edit form needs it back.
 	HandoffConfig types.JSON `json:"handoff_config,omitempty"`
+	// BrowserConfig holds the sender allowlist and the member whose browser
+	// is used; neither is a secret, and the edit form needs them back.
+	BrowserConfig types.JSON `json:"browser_config,omitempty"`
 	CreatedAt     time.Time  `json:"created_at"`
 	UpdatedAt     time.Time  `json:"updated_at"`
 }
@@ -87,6 +93,7 @@ func SummarizeIMChannel(ch IMChannel) IMChannelSummary {
 		SessionMode:           ch.SessionMode,
 		CredentialsConfigured: imCredentialsConfigured(ch.Credentials),
 		HandoffConfig:         ch.HandoffConfig,
+		BrowserConfig:         ch.BrowserConfig,
 		CreatedAt:             ch.CreatedAt,
 		UpdatedAt:             ch.UpdatedAt,
 	}
@@ -147,6 +154,9 @@ func (ch *IMChannel) BeforeSave(tx *gorm.DB) error {
 	// or it would violate NOT NULL.
 	if len(ch.HandoffConfig) == 0 {
 		ch.HandoffConfig = types.JSON("{}")
+	}
+	if len(ch.BrowserConfig) == 0 {
+		ch.BrowserConfig = types.JSON("{}")
 	}
 	if err := ch.validateSessionMode(); err != nil {
 		return err

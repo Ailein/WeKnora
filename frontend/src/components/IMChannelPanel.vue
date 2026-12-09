@@ -273,6 +273,28 @@
           </template>
         </section>
 
+        <section v-if="BROWSER_PLATFORMS.has(formData.platform)" class="setting-drawer__section im-drawer__section">
+          <h4 class="setting-drawer__section-title">{{ $t('agentEditor.im.browser.section') }}</h4>
+          <div class="setting-row" :class="{ 'setting-row--last': !formData.browser.enabled }">
+            <div class="setting-info">
+              <label>{{ $t('agentEditor.im.browser.enable') }}</label>
+              <p class="form-desc">{{ $t('agentEditor.im.browser.enableHint') }}</p>
+            </div>
+            <div class="setting-control">
+              <t-switch v-model="formData.browser.enabled" size="small" />
+            </div>
+          </div>
+          <template v-if="formData.browser.enabled">
+            <div class="form-item">
+              <label class="form-label required">{{ $t('agentEditor.im.browser.allowFrom') }}</label>
+              <t-textarea v-model="formData.browser.allowFromText" :autosize="{ minRows: 2, maxRows: 5 }"
+                :placeholder="$t(formData.platform === 'telegram' ? 'agentEditor.im.browser.allowFromPlaceholderTelegram' : 'agentEditor.im.browser.allowFromPlaceholderWhatsApp')" />
+              <p class="form-desc">{{ $t(formData.platform === 'telegram' ? 'agentEditor.im.browser.allowFromHintTelegram' : 'agentEditor.im.browser.allowFromHintWhatsApp') }}</p>
+            </div>
+            <p class="form-desc">{{ $t(browserOwnerHint) }}</p>
+          </template>
+        </section>
+
         <section v-if="editingChannel && formData.mode === 'webhook'"
           class="setting-drawer__section im-drawer__section">
           <h4 class="setting-drawer__section-title">{{ $t('agentEditor.im.sectionCallback') }}</h4>
@@ -721,6 +743,13 @@ import {
   handoffFormFromConfig,
   validateHandoffForm,
 } from '@/components/imHandoff';
+import {
+  BROWSER_PLATFORMS,
+  browserConfigFromForm,
+  browserFormFromConfig,
+  defaultBrowserForm,
+  validateBrowserForm,
+} from '@/components/imBrowser';
 import { useAuthStore } from '@/stores/auth';
 import SettingDrawer from '@/components/settings/SettingDrawer.vue';
 import IntegrationsAgentFilter from '@/components/IntegrationsAgentFilter.vue';
@@ -1040,6 +1069,14 @@ const formData = ref({
   knowledge_base_id: '',
   credentials: defaultCredentials(),
   handoff: defaultHandoffForm(),
+  browser: defaultBrowserForm(),
+});
+
+// 本机浏览器绑定的是打开该选项的成员；保持开启时，谁保存都不会改绑。
+const browserOwnerHint = computed(() => {
+  const owner = editingChannel.value?.browser_config?.enabled ? editingChannel.value.browser_config.owner_user_id : ''
+  if (!owner || owner === authStore.currentUserId) return 'agentEditor.im.browser.ownerSelf'
+  return 'agentEditor.im.browser.ownerOther'
 });
 
 const channelMenuOptions = (channel: IMChannel | IMChannelOverview) => ([
@@ -1407,6 +1444,7 @@ async function editChannel(channel: IMChannel | IMChannelOverview) {
     knowledge_base_id: fullChannel.knowledge_base_id || '',
     credentials: { ...fullChannel.credentials },
     handoff: handoffFormFromConfig(fullChannel.handoff_config),
+    browser: browserFormFromConfig(fullChannel.browser_config),
   };
   normalizeYunzhijiaCredentials();
   if (STATUS_PLATFORMS.has(fullChannel.platform)) {
@@ -1442,6 +1480,7 @@ function resetForm() {
     knowledge_base_id: '',
     credentials: defaultCredentials(),
     handoff: defaultHandoffForm(),
+    browser: defaultBrowserForm(),
   };
 }
 
@@ -1473,6 +1512,15 @@ async function handleSave() {
       return;
     }
     const handoffConfig = handoffConfigFromForm(formData.value.handoff);
+    const browserError = validateBrowserForm(formData.value.browser, formData.value.platform);
+    if (browserError) {
+      MessagePlugin.warning(t(browserError));
+      return;
+    }
+    // 不支持的平台不发这个字段，免得服务端拒绝整次保存。
+    const browserConfig = BROWSER_PLATFORMS.has(formData.value.platform)
+      ? { browser_config: browserConfigFromForm(formData.value.browser) }
+      : {};
 
     if (editingChannel.value) {
       await updateIMChannel(editingChannel.value.id, {
@@ -1484,6 +1532,7 @@ async function handleSave() {
         knowledge_base_id: normalizeOptionalString(formData.value.knowledge_base_id),
         credentials: formData.value.credentials,
         handoff_config: handoffConfig,
+        ...browserConfig,
         enabled: editingEnabled.value,
         ...(formData.value.target_agent_id ? { agent_id: formData.value.target_agent_id } : {}),
       });
@@ -1504,6 +1553,7 @@ async function handleSave() {
         knowledge_base_id: normalizeOptionalString(formData.value.knowledge_base_id),
         credentials: formData.value.credentials,
         handoff_config: handoffConfig,
+        ...browserConfig,
       });
       MessagePlugin.success(t('common.createSuccess'));
     }

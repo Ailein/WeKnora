@@ -37,8 +37,12 @@ type BrowserSkillTool struct {
 
 // BrowserSkillScope names the caller's browser. A shared agent runs in its
 // owner's workspace, but the browser stays paired to the member who asked.
+// An IM channel that opted in names the member whose browser it borrows.
 func BrowserSkillScope(ctx context.Context) browserskill.Scope {
 	caller := types.CallerFromContext(ctx)
+	if owner, ok := types.BrowserOwnerFromContext(ctx); ok {
+		return browserskill.Scope{Tenant: caller.TenantID, User: owner}
+	}
 	return browserskill.Scope{Tenant: caller.TenantID, User: caller.UserID}
 }
 
