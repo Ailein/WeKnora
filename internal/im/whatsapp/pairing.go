@@ -233,6 +233,7 @@ func (p *PairingService) StartPairing(ctx context.Context, tenantID uint64) (*Pa
 		sess.finish(PairingStatusError, "", "", err.Error())
 		return nil, fmt.Errorf("open QR channel: %w", err)
 	}
+	refreshWAVersion(ctx, false)
 	if err := client.Connect(); err != nil {
 		cancel()
 		sess.finish(PairingStatusError, "", "", err.Error())

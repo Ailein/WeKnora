@@ -7,11 +7,13 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
@@ -69,6 +71,18 @@ type Adapter struct {
 	state       string
 	stateDetail string
 	stateSince  time.Time
+
+	// connMu serializes socket (re)connection with the final disconnect in
+	// run, so a recovery reconnect can never outlive the channel's ctx and
+	// leave a second socket after the leader lock is released. runCtx is the
+	// ctx run was started with; nil until then. connect/disconnect wrap the
+	// client and are replaced in tests.
+	connMu     sync.Mutex
+	runCtx     context.Context
+	connect    func() error
+	disconnect func()
+	// recovering guards against overlapping ClientOutdated recoveries.
+	recovering atomic.Bool
 }
 
 func newAdapter(channelID string, client *whatsmeow.Client, allowFrom map[string]bool) *Adapter {
@@ -80,6 +94,8 @@ func newAdapter(channelID string, client *whatsmeow.Client, allowFrom map[string
 		media:      newMediaCache(),
 		state:      im.ChannelStateConnecting,
 		stateSince: time.Now(),
+		connect:    client.Connect,
+		disconnect: client.Disconnect,
 	}
 }
 
@@ -120,7 +136,8 @@ func (a *Adapter) trackConnState(evt any) {
 		a.setState(im.ChannelStateError,
 			fmt.Sprintf("temporarily banned by WhatsApp (code=%d, expires in %s)", int(v.Code), v.Expire))
 	case *events.ClientOutdated:
-		a.setState(im.ChannelStateError, "client protocol version outdated; upgrade the whatsmeow dependency")
+		a.setState(im.ChannelStateError, fmt.Sprintf(
+			"WhatsApp rejected client version %s as outdated; checking for a newer version", store.GetWAVersion()))
 	}
 }
 
@@ -161,10 +178,16 @@ func (a *Adapter) ParseCallback(c *gin.Context) (*im.IncomingMessage, error) {
 // whatsmeow's built-in auto-reconnect takes over until ctx is cancelled.
 func (a *Adapter) run(ctx context.Context) {
 	go a.media.reap(ctx)
+	a.connMu.Lock()
+	a.runCtx = ctx
+	a.connMu.Unlock()
+	refreshWAVersion(ctx, false)
 
 	backoff := 5 * time.Second
 	for {
-		err := a.client.Connect()
+		a.connMu.Lock()
+		err := a.connect()
+		a.connMu.Unlock()
 		if err == nil {
 			break
 		}
@@ -181,7 +204,46 @@ func (a *Adapter) run(ctx context.Context) {
 	}
 
 	<-ctx.Done()
-	a.client.Disconnect()
+	a.connMu.Lock()
+	a.disconnect()
+	a.connMu.Unlock()
+}
+
+// recoverOutdated handles events.ClientOutdated. whatsmeow stops reconnecting
+// after this rejection, so adopt the latest published web version and connect
+// once more. If no newer version is published the channel stays in the error
+// state: retrying with the same version would only be rejected again.
+func (a *Adapter) recoverOutdated() {
+	if !a.recovering.CompareAndSwap(false, true) {
+		return
+	}
+	defer a.recovering.Store(false)
+
+	a.connMu.Lock()
+	ctx := a.runCtx
+	a.connMu.Unlock()
+	if ctx == nil || ctx.Err() != nil {
+		return
+	}
+	rejected := store.GetWAVersion()
+	if !refreshWAVersion(ctx, true) {
+		a.setState(im.ChannelStateError, fmt.Sprintf(
+			"WhatsApp rejected client version %s as outdated and no newer web version was found; "+
+				"upgrade the whatsmeow dependency", rejected))
+		return
+	}
+	a.connMu.Lock()
+	defer a.connMu.Unlock()
+	if ctx.Err() != nil {
+		return // run has disconnected for good; do not reopen the socket
+	}
+	a.disconnect()
+	a.setState(im.ChannelStateConnecting, fmt.Sprintf(
+		"client version %s was outdated; reconnecting as %s", rejected, store.GetWAVersion()))
+	if err := a.connect(); err != nil {
+		a.setState(im.ChannelStateError, fmt.Sprintf("reconnect after version update failed: %v", err))
+		logger.Errorf(ctx, "[WhatsApp] Reconnect after version update failed for channel %s: %v", a.channelID, err)
+	}
 }
 
 // makeEventHandler adapts whatsmeow events into the unified message handler.
@@ -190,6 +252,9 @@ func (a *Adapter) makeEventHandler(msgHandler func(context.Context, *im.Incoming
 		ctx := context.Background()
 		a.trackConnState(evt)
 		switch v := evt.(type) {
+		case *events.ClientOutdated:
+			// Off the event loop: recovery disconnects, which waits for it.
+			go a.recoverOutdated()
 		case *events.Message:
 			incoming := a.parseMessage(ctx, v)
 			if incoming == nil {
