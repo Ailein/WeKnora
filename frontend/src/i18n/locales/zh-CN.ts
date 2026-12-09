@@ -1795,6 +1795,8 @@ export default {
       whatsappQRExpired: '二维码已过期，点击刷新',
       whatsappAllowFrom: '私聊白名单',
       whatsappAllowFromHint: '允许私聊触发机器人的号码列表（逗号分隔，含国家码，如 8613800138000）；填 * 允许所有人，留空则拒绝所有私聊。群聊中在 {\'@\'}机器人 或回复机器人消息时响应。',
+      telegramAllowFrom: "允许的发送人",
+      telegramAllowFromHint: "只有这些 Telegram 数字用户 ID 能和机器人对话（逗号分隔，例如 123456789）；其他人的消息直接忽略，不会回复。留空则所有人都能对话。给 {'@'}userinfobot 发消息可以查到自己的 ID。",
       statusConnected: '已连接',
       statusConnecting: '连接中…',
       statusLoggedOut: '配对已失效，请重新配对',

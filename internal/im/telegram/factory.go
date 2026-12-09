@@ -18,6 +18,7 @@ func NewFactory() im.AdapterFactory {
 		}
 
 		botToken := im.GetString(creds, "bot_token")
+		allow := parseAllowFrom(im.GetString(creds, "allow_from"))
 
 		mode := im.ResolveMode(channel, "websocket")
 
@@ -25,10 +26,12 @@ func NewFactory() im.AdapterFactory {
 		case "webhook":
 			secretToken := im.GetString(creds, "secret_token")
 			adapter := NewWebhookAdapter(botToken, secretToken)
+			adapter.allow = allow
+			adapter.channelID = channel.ID
 			return adapter, nil, nil
 
 		case "websocket":
-			client := NewLongConnClient(botToken, msgHandler)
+			client := NewLongConnClient(botToken, filterHandler(allow, channel.ID, msgHandler))
 
 			wsCtx, wsCancel := context.WithCancel(context.Background())
 			go func() {

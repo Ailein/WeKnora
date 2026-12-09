@@ -8381,6 +8381,8 @@ export default {
       whatsappQRExpired: 'QR code expired, click to refresh',
       whatsappAllowFrom: 'DM allowlist',
       whatsappAllowFromHint: 'Comma-separated phone numbers (with country code, e.g. 8613800138000) allowed to trigger the bot in direct chats; "*" allows everyone, empty rejects all DMs. In groups the bot responds when {\'@\'}mentioned or when a member replies to its message.',
+      telegramAllowFrom: "Allowed senders",
+      telegramAllowFromHint: "Only these numeric Telegram user IDs can talk to the bot (comma-separated, e.g. 123456789); messages from anyone else are ignored without a reply. Leave empty to let everyone talk to it. Message {'@'}userinfobot to find your ID.",
       statusConnected: 'Connected',
       statusConnecting: 'Connecting…',
       statusLoggedOut: 'Pairing revoked — re-pair required',

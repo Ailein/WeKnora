@@ -1793,6 +1793,8 @@ export default {
       whatsappQRExpired: 'QR 코드가 만료되었습니다. 클릭하여 새로고침하세요',
       whatsappAllowFrom: 'DM 허용 목록',
       whatsappAllowFromHint: '1:1 채팅에서 봇을 호출할 수 있는 전화번호 목록(쉼표 구분, 국가번호 포함, 예: 8613800138000). "*"는 모두 허용, 비워두면 모든 DM을 거부합니다. 그룹에서는 {\'@\'}멘션하거나 봇 메시지에 답장할 때 응답합니다.',
+      telegramAllowFrom: "허용된 발신자",
+      telegramAllowFromHint: "이 Telegram 숫자 사용자 ID만 봇과 대화할 수 있습니다(쉼표 구분, 예: 123456789). 다른 사람의 메시지는 답장 없이 무시됩니다. 비워 두면 누구나 대화할 수 있습니다. {'@'}userinfobot에 메시지를 보내면 내 ID를 확인할 수 있습니다.",
       statusConnected: '연결됨',
       statusConnecting: '연결 중…',
       statusLoggedOut: '페어링이 해제되어 다시 페어링이 필요합니다',

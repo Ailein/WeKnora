@@ -99,6 +99,9 @@ func SummarizeIMChannel(ch IMChannel) IMChannelSummary {
 	}
 	if ch.Platform == string(PlatformWhatsApp) {
 		summary.Credentials = ch.Credentials
+	} else if pub := PublicCredentials(ch.Platform, ch.Credentials); pub != nil {
+		// Telegram's sender allowlist is not a secret; the token stays redacted.
+		summary.Credentials = pub
 	}
 	return summary
 }

@@ -40,6 +40,9 @@ func MergeUpdatedCredentials(platform string, oldCred, newCred types.JSON) types
 	if s == "" || s == "{}" || s == "null" {
 		return oldCred
 	}
+	if platform == string(PlatformTelegram) {
+		return inheritBlankCredentials(oldCred, newCred, "bot_token", "secret_token")
+	}
 	if platform != string(PlatformWhatsApp) {
 		return newCred
 	}
@@ -58,6 +61,59 @@ func MergeUpdatedCredentials(platform string, oldCred, newCred types.JSON) types
 		}
 	}
 	return newCred
+}
+
+// inheritBlankCredentials keeps the stored value of each secret key the update
+// leaves blank. Secrets are never sent back to the edit form, so a form that
+// only changes a non-secret field (Telegram's allow_from) submits them empty.
+func inheritBlankCredentials(oldCred, newCred types.JSON, keys ...string) types.JSON {
+	newMap, err := ParseCredentials(newCred)
+	if err != nil || newMap == nil {
+		return newCred
+	}
+	oldMap, err := ParseCredentials(oldCred)
+	if err != nil {
+		return newCred
+	}
+	changed := false
+	for _, k := range keys {
+		if strings.TrimSpace(GetString(newMap, k)) != "" {
+			continue
+		}
+		if v := GetString(oldMap, k); v != "" {
+			newMap[k] = v
+			changed = true
+		}
+	}
+	if !changed {
+		return newCred
+	}
+	merged, err := json.Marshal(newMap)
+	if err != nil {
+		return newCred
+	}
+	return types.JSON(merged)
+}
+
+// PublicCredentials returns the credential fields an edit form may read back
+// for platforms whose credentials are otherwise redacted, or nil.
+func PublicCredentials(platform string, cred types.JSON) types.JSON {
+	if platform != string(PlatformTelegram) {
+		return nil
+	}
+	m, err := ParseCredentials(cred)
+	if err != nil {
+		return nil
+	}
+	allow := GetString(m, "allow_from")
+	if allow == "" {
+		return nil
+	}
+	b, err := json.Marshal(map[string]string{"allow_from": allow})
+	if err != nil {
+		return nil
+	}
+	return types.JSON(b)
 }
 
 // GetBool reads a boolean from JSON credentials (bool, string "true"/"1", or non-zero number).

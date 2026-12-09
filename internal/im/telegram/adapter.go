@@ -32,6 +32,10 @@ type Adapter struct {
 	botToken    string
 	secretToken string // optional X-Telegram-Bot-Api-Secret-Token for webhook verification
 	client      *LongConnClient
+	// allow limits who may talk to the bot in webhook mode; long polling
+	// filters in its handler instead (see filterHandler).
+	allow     allowList
+	channelID string
 }
 
 // NewWebhookAdapter creates a Telegram adapter for webhook mode.
@@ -126,7 +130,12 @@ func (a *Adapter) ParseCallback(c *gin.Context) (*im.IncomingMessage, error) {
 		return nil, fmt.Errorf("parse update: %w", err)
 	}
 
-	return parseUpdate(&update), nil
+	msg := parseUpdate(&update)
+	if msg != nil && !a.allow.allows(msg) {
+		logger.Infof(c.Request.Context(), "[Telegram] Message from %s dropped (not in allow_from) channel=%s", msg.UserID, a.channelID)
+		return nil, nil
+	}
+	return msg, nil
 }
 
 func parseUpdate(update *telegramUpdate) *im.IncomingMessage {

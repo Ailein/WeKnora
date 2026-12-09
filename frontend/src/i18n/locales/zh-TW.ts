@@ -1795,6 +1795,8 @@ export default {
       whatsappQRExpired: 'QR 碼已過期，點擊重新整理',
       whatsappAllowFrom: '私訊白名單',
       whatsappAllowFromHint: '允許透過私訊觸發機器人的號碼清單（以半形逗號分隔，需含國碼，如 8613800138000）；填 * 允許所有人，留空則拒絕所有私訊。在群組中，有人 {\'@\'}機器人 或回覆機器人的訊息時才會回應。',
+      telegramAllowFrom: "允許的傳送者",
+      telegramAllowFromHint: "只有這些 Telegram 數字使用者 ID 能和機器人對話（以逗號分隔，例如 123456789）；其他人的訊息直接忽略，不會回覆。留空則所有人都能對話。傳訊息給 {'@'}userinfobot 可以查到自己的 ID。",
       statusConnected: '已連線',
       statusConnecting: '連線中…',
       statusLoggedOut: '配對已失效，請重新配對',

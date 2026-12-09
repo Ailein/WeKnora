@@ -463,6 +463,11 @@
                 <label class="form-label">Bot Token</label>
                 <t-input v-model="formData.credentials.bot_token" type="password" placeholder="123456789:AABBccdd..." />
               </div>
+              <div class="form-item">
+                <label class="form-label">{{ $t('agentEditor.im.telegramAllowFrom') }}</label>
+                <t-input v-model="formData.credentials.allow_from" placeholder="123456789,987654321" />
+                <p class="form-desc">{{ $t('agentEditor.im.telegramAllowFromHint') }}</p>
+              </div>
               <template v-if="formData.mode === 'webhook'">
                 <div class="form-item">
                   <label class="form-label">Secret Token</label>
