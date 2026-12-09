@@ -179,6 +179,7 @@ func (m *Manager) Account(ctx context.Context, s Scope) (AccountStatus, error) {
 		}
 		result.Connected = status.Connected
 		result.ExtensionVersion = status.ExtensionVersion
+		result.HandshakeError = status.HandshakeError
 	}
 	return result, nil
 }

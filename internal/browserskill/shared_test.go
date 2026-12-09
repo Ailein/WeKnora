@@ -46,7 +46,7 @@ func TestAccountReportsConnectedExtensionVersion(t *testing.T) {
 	account, err := m.Account(ctx, scope)
 	require.NoError(t, err)
 	require.True(t, account.Connected)
-	require.Equal(t, "0.4.1", account.ExtensionVersion)
+	require.Equal(t, "0.6.0", account.ExtensionVersion)
 
 	require.NoError(t, fixture.ws.Close())
 	require.Eventually(t, func() bool { return !m.Status(scope, "").Connected }, time.Second, 10*time.Millisecond)
@@ -172,8 +172,8 @@ func connectSharedFixture(
 	require.NoError(
 		t,
 		ws.WriteJSON(map[string]any{"id": "handshake", "method": "system.handshake", "params": map[string]any{
-			"client": "browser-skill-extension", "version": "0.4.1",
-			"protocol_version": "1.8", "min_compatible_protocol": "1.6",
+			"client": "browser-skill-extension", "version": "0.6.0",
+			"protocol_version": "2.0", "min_compatible_protocol": "2.0",
 			"instance_id": claimedID, "label": scope.User,
 			"browser": map[string]string{"name": "chrome", "version": "125"},
 		}}),

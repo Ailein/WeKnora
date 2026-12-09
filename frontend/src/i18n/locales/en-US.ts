@@ -504,6 +504,8 @@ export default {
     "edgeStoreInstall": "Edge Add-ons",
     "extensionMinVersion": "Requires BrowserSkill v{version} or later. Works with Chrome and Edge.",
     "extensionOutdated": "Extension v{current} is out of date. Update to v{version} or later.",
+    "serverOutdated": "Connection refused: the extension (v{ext}, protocol {extProtocol}) is newer than this server's BrowserSkill (v{daemon}, protocol {daemonProtocol}). Ask an administrator to upgrade WeKnora, or install the server's matching extension.",
+    "extensionRejected": "Connection refused: the extension (v{ext}, protocol {extProtocol}) is too old for this server's BrowserSkill (v{daemon}, protocol {daemonProtocol}). Update the extension and reload it.",
     "manualInstall": "Install manually (alternative)",
     "storeInstallHint": "Install BrowserSkill from the Chrome Web Store or Edge Add-ons, then return here to pair.",
     "installHint": "If the store is unavailable or its version is incompatible, download the matching package and install it manually.",

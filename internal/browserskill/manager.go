@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/gorilla/websocket"
 )
 
@@ -58,6 +59,9 @@ type Status struct {
 	ExtensionVersion string `json:"extension_version,omitempty"`
 	Paused           bool   `json:"paused"`
 	SessionID        string `json:"task_id,omitempty"`
+	// HandshakeError explains why a recent extension connection was refused,
+	// e.g. an extension and daemon on incompatible protocol versions.
+	HandshakeError *HandshakeRejection `json:"handshake_error,omitempty"`
 }
 type task struct {
 	action                        string
@@ -98,6 +102,11 @@ type device struct {
 	// eviction; attaching excludes a second handshake while dialing unlocked.
 	connecting int
 	attaching  bool
+	// handshakeError is the latest daemon refusal of this member's extension;
+	// handshakeLogKey/handshakeLoggedAt throttle repeated warnings.
+	handshakeError    *HandshakeRejection
+	handshakeLogKey   string
+	handshakeLoggedAt time.Time
 }
 
 // idleLocked reports whether the device only caches reloadable state.
@@ -166,6 +175,8 @@ func (m *Manager) Status(s Scope, session string) Status {
 	result.Connected = d.conn != nil && d.ready && time.Now().Before(d.expires)
 	if result.Connected {
 		result.ExtensionVersion = d.extensionVersion
+	} else {
+		result.HandshakeError = d.handshakeErrorLocked(time.Now())
 	}
 	if t := d.tasks[session]; t != nil {
 		result.Selected = t.selected
@@ -470,8 +481,20 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	up.SetReadLimit(maxFrame)
 	// Complete and verify the first handshake before publishing readiness.
 	// This keeps identity assignment out of the generic frame forwarding path.
-	reply, extensionVersion, err := relayHandshake(conn, up, browserID)
+	reply, ext, err := relayHandshake(conn, up, browserID)
 	if err != nil {
+		d.mu.Lock()
+		logNow := d.noteHandshakeFailureLocked(err, time.Now())
+		d.mu.Unlock()
+		if logNow {
+			logger.Warn(r.Context(), handshakeFailureLog(record.ID, err, ext))
+		}
+		if reply != nil {
+			// Deliver the daemon's typed refusal so the extension can show its
+			// upgrade guidance instead of an unexplained disconnect.
+			_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+			_ = conn.WriteMessage(websocket.TextMessage, reply)
+		}
 		return
 	}
 	d.mu.Lock()
@@ -480,7 +503,8 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.ready = true
-	d.extensionVersion = extensionVersion
+	d.extensionVersion = ext.version
+	d.clearHandshakeFailureLocked()
 	d.mu.Unlock()
 	_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 	if conn.WriteMessage(websocket.TextMessage, reply) != nil {
@@ -556,7 +580,12 @@ func (m *Manager) attach(
 	return up, conn, nil
 }
 
-func relayHandshake(conn, up *websocket.Conn, browserID string) ([]byte, string, error) {
+// relayHandshake forwards the extension's first frame with a gateway-assigned
+// instance identity. On success it returns the daemon's reply. When the daemon
+// refuses the extension it returns that reply too, so the caller can deliver
+// the typed refusal (and its upgrade guidance) before closing, together with a
+// *HandshakeRejection. ext is whatever the extension declared, for diagnostics.
+func relayHandshake(conn, up *websocket.Conn, browserID string) (reply []byte, ext handshakeIdentity, err error) {
 	deadline := time.Now().Add(5 * time.Second)
 	_ = conn.SetReadDeadline(deadline)
 	_ = up.SetReadDeadline(deadline)
@@ -567,27 +596,29 @@ func relayHandshake(conn, up *websocket.Conn, browserID string) ([]byte, string,
 	}()
 	typ, data, err := conn.ReadMessage()
 	if err != nil {
-		return nil, "", err
+		return nil, ext, err
 	}
 	var frame map[string]json.RawMessage
 	if typ != websocket.TextMessage || json.Unmarshal(data, &frame) != nil {
-		return nil, "", errors.New("invalid browser handshake")
+		return nil, ext, errors.New("invalid browser handshake")
 	}
 	var method, id string
 	var params map[string]json.RawMessage
 	if json.Unmarshal(frame["method"], &method) != nil || method != "system.handshake" ||
 		json.Unmarshal(frame["id"], &id) != nil || id == "" ||
 		json.Unmarshal(frame["params"], &params) != nil || params == nil {
-		return nil, "", errors.New("expected browser handshake")
+		return nil, ext, errors.New("expected browser handshake")
 	}
+	// version is the extension's own version, not browser.version.
+	ext = extensionIdentity(params)
 	params["instance_id"], _ = json.Marshal(browserID)
 	frame["params"], _ = json.Marshal(params)
 	if err := up.WriteJSON(frame); err != nil {
-		return nil, "", err
+		return nil, ext, err
 	}
-	typ, reply, err := up.ReadMessage()
+	typ, reply, err = up.ReadMessage()
 	if err != nil {
-		return nil, "", err
+		return nil, ext, err
 	}
 	var response struct {
 		ID     string `json:"id"`
@@ -596,17 +627,16 @@ func relayHandshake(conn, up *websocket.Conn, browserID string) ([]byte, string,
 		} `json:"result"`
 		Error json.RawMessage `json:"error"`
 	}
-	if typ != websocket.TextMessage || json.Unmarshal(reply, &response) != nil ||
-		response.ID != id || response.Result.Protocol == "" ||
-		(len(response.Error) != 0 && string(response.Error) != "null") {
-		return nil, "", errors.New("BrowserSkill handshake failed")
+	if typ != websocket.TextMessage || json.Unmarshal(reply, &response) != nil || response.ID != id {
+		return nil, ext, errors.New("invalid BrowserSkill handshake reply")
 	}
-	// This is the extension's version, not browser.version or protocol_version.
-	var version string
-	if json.Unmarshal(params["version"], &version) != nil || len(version) > 64 {
-		version = ""
+	if rejection := rejectionFromReply(response.Error, ext); rejection != nil {
+		return reply, ext, rejection
 	}
-	return reply, strings.TrimSpace(version), nil
+	if response.Result.Protocol == "" {
+		return nil, ext, errors.New("BrowserSkill handshake reply has no protocol version")
+	}
+	return reply, ext, nil
 }
 
 func validExtensionOrigin(origin string) bool {

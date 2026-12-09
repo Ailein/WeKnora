@@ -504,6 +504,8 @@ export default {
     "edgeStoreInstall": "Edge 추가 기능",
     "extensionMinVersion": "BrowserSkill v{version} 이상이 필요합니다. Chrome과 Edge를 지원합니다.",
     "extensionOutdated": "확장 프로그램 v{current}이(가) 오래되었습니다. v{version} 이상으로 업데이트하세요.",
+    "serverOutdated": "연결이 거부되었습니다: 확장 프로그램(v{ext}, 프로토콜 {extProtocol})이 서버의 BrowserSkill(v{daemon}, 프로토콜 {daemonProtocol})보다 최신입니다. 관리자에게 WeKnora 업그레이드를 요청하거나 서버와 맞는 확장 프로그램을 설치하세요.",
+    "extensionRejected": "연결이 거부되었습니다: 확장 프로그램(v{ext}, 프로토콜 {extProtocol})이 서버의 BrowserSkill(v{daemon}, 프로토콜 {daemonProtocol})에 비해 너무 오래되었습니다. 확장 프로그램을 업데이트한 후 다시 로드하세요.",
     "manualInstall": "수동 설치 (대안)",
     "storeInstallHint": "Chrome 웹 스토어 또는 Edge 추가 기능에서 BrowserSkill을 설치한 후 여기로 돌아와 페어링하세요.",
     "installHint": "스토어에 접근할 수 없거나 버전이 호환되지 않으면 호환 패키지를 다운로드하여 수동으로 설치할 수 있습니다.",

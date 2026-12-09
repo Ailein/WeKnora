@@ -504,6 +504,8 @@ export default {
     "edgeStoreInstall": "Edge 載入項",
     "extensionMinVersion": "需要 BrowserSkill v{version} 及以上版本，支持 Chrome 和 Edge。",
     "extensionOutdated": "當前擴展版本 v{current} 過低，請升級到 v{version} 及以上。",
+    "serverOutdated": "連線被拒絕：擴展（v{ext}，協定 {extProtocol}）比服務端的 BrowserSkill（v{daemon}，協定 {daemonProtocol}）新。請聯絡管理員升級 WeKnora，或安裝與服務端配套的擴展。",
+    "extensionRejected": "連線被拒絕：擴展（v{ext}，協定 {extProtocol}）對服務端的 BrowserSkill（v{daemon}，協定 {daemonProtocol}）來說太舊。請升級擴展後重新載入。",
     "manualInstall": "手動安裝（備用）",
     "storeInstallHint": "在 Chrome 應用商店或 Edge 載入項中安裝 BrowserSkill，再回到這裡配對。",
     "installHint": "無法存取商店或商店版本不相容時，可下載配套擴展並手動安裝。",

@@ -504,6 +504,8 @@ export default {
     "edgeStoreInstall": "Надстройки Edge",
     "extensionMinVersion": "Требуется BrowserSkill v{version} или новее. Поддерживаются Chrome и Edge.",
     "extensionOutdated": "Версия расширения v{current} устарела. Обновите до v{version} или новее.",
+    "serverOutdated": "Подключение отклонено: расширение (v{ext}, протокол {extProtocol}) новее, чем BrowserSkill на сервере (v{daemon}, протокол {daemonProtocol}). Попросите администратора обновить WeKnora или установите расширение, соответствующее серверу.",
+    "extensionRejected": "Подключение отклонено: расширение (v{ext}, протокол {extProtocol}) слишком старое для BrowserSkill на сервере (v{daemon}, протокол {daemonProtocol}). Обновите расширение и перезагрузите его.",
     "manualInstall": "Установить вручную (альтернатива)",
     "storeInstallHint": "Установите BrowserSkill из Интернет-магазина Chrome или надстроек Edge, затем вернитесь сюда для сопряжения.",
     "installHint": "Если магазин недоступен или версия несовместима, скачайте подходящий пакет и установите его вручную.",

@@ -1,19 +1,36 @@
 # BrowserSkill upstream integration
 
-The extension and daemon are based on the official `ext-v0.4.1` and
-`cli-v0.4.1` tags, both at commit
-`b8f2d4f0fa35c8c7c866229e1cf3b3329ae39de5`. Both report version `0.4.1`
-and protocol `1.8`; the exact source baseline is recorded in
+The extension and daemon are based on the official `ext-v0.6.0` and
+`cli-v0.6.0` tags, both at commit
+`84e3a245ad27e0482ec2763d623ac6e0fd885f92`. Both report version `0.6.0`
+and protocol `2.0`; the exact source baseline is recorded in
 `scripts/browserskill-release.json`. The daemon is built with
 `cargo build --locked --release -p bsk` from the same commit as the extension.
 Native builds require Rust/Cargo and a C compiler (plus CMake on Linux).
 Docker builds on the target architecture.
 
-The 0.4.1 extension requires daemon protocol 1.6 or later, so the previous
-0.3.1 daemon (protocol 1.3) cannot connect. Target-policy actions require
-protocol 1.8 on both peers. End active tasks, rebuild/redeploy the app and
-restart it to replace its running daemon, then update the frontend and extension.
-Updating a binary on disk alone does not replace a running daemon.
+Protocol `2.0` drops all `1.x` compatibility: a 0.6.0 extension cannot connect
+to the previous 0.4.1 daemon (protocol `1.8`) and a 0.4.x/0.5.x extension cannot
+connect to a 0.6.0 daemon. Store-installed extensions update themselves, so keep
+the daemon on the store's current major. End active tasks, rebuild/redeploy the
+app and restart it to replace its running daemon, then update the frontend and
+extension. Updating a binary on disk alone does not replace a running daemon.
+Building the daemon from source requires Rust 1.89 or later.
+
+The 0.4.1 → 0.6.0 upgrade needed no WeKnora protocol changes: the
+`system.handshake` fields, the remote `bsk-auth.` subprotocol and `/authorize`
+exchange, plain `{id, method, params}` IPC frames (the optional `IpcEnvelope`
+`meta` header is omitted, so no caller-scope binding applies), `session.start` /
+`session.stop`, the `session.*` events, the `ui.task_*` channel, and the params of
+every `local_browser` method are unchanged or only gained optional fields.
+
+## Handshake diagnostics
+
+When the daemon refuses an extension (typically `version_too_old` for a protocol
+major mismatch), the gateway forwards the daemon's typed reply so the extension
+shows its own upgrade guidance, logs one warning per device and cause per minute
+with both versions, and reports the refusal for two minutes as `handshake_error`
+in the connection status, which the browser connection settings page explains.
 
 ## Shared control
 
@@ -98,7 +115,10 @@ error except `unknown_method` to a transient preview failure. Extensions built
 before PR #296 answer `unknown_method`;
 WeKnora then disables preview polling and reports the extension as outdated.
 
-## Behavior of the 0.4.1 extension
+## Extension behavior
+
+Verified with the 0.4.1 extension; rerun the real-extension integration tests
+below to confirm it on each new baseline.
 
 - Remote tasks use official dedicated Agent Windows. No `tabGroups` permission.
 - Popup attribution follows upstream PR #297: only a main-frame navigation
@@ -123,7 +143,7 @@ WeKnora then disables preview polling and reports the extension as outdated.
 - Human help follows the upstream focus/confirmation behavior.
 - Remote upload/download remain unsupported, as defined upstream.
 
-Users need extension 0.4.1 or later, from the Chrome Web Store, Edge Add-ons or
+Users need extension 0.6.0 or later, from the Chrome Web Store, Edge Add-ons or
 the bundled ZIP. Upgrade unpacked installs by replacing the existing extension
 directory and reloading it after ending active tasks. Keeping the extension ID preserves the
 migrated credentials; installing under a new ID requires pairing again.

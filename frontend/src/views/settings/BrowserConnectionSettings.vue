@@ -34,7 +34,10 @@
 
         <template v-if="status.device">
           <div class="capabilities">
-            <p v-if="!status.connected" class="capabilities-hint">
+            <p v-if="!status.connected && handshakeRejection" class="capabilities-hint rejected" role="alert">
+              <t-icon name="error-circle" size="14px" />{{ handshakeRejection }}
+            </p>
+            <p v-else-if="!status.connected" class="capabilities-hint">
               <t-icon name="time" size="14px" />{{ t('localBrowser.reconnectHint') }}
             </p>
             <p v-else-if="extensionOutdated" class="capabilities-hint" role="status">
@@ -174,7 +177,14 @@ import { useUIStore } from '@/stores/ui'
 import browserLogo from '@/assets/browserskill/logo.png'
 import BrowserSearchPreferences from './BrowserSearchPreferences.vue'
 interface Device { id: string; label: string; last_seen_at: string }
-interface Connection { enabled: boolean; connected: boolean; device?: Device; extension_available: boolean; extension_version?: string }
+interface HandshakeError {
+  code: string; message: string; extension_version?: string; extension_protocol?: string
+  daemon_version?: string; daemon_protocol?: string
+}
+interface Connection {
+  enabled: boolean; connected: boolean; device?: Device; extension_available: boolean; extension_version?: string
+  handshake_error?: HandshakeError
+}
 const { t, locale } = useI18n()
 const browserConnection = useBrowserConnectionStore()
 const uiStore = useUIStore()
@@ -184,7 +194,7 @@ const endpoint = '/api/v1/me/browser'
 const controller = new AbortController()
 let revision = 0
 let alive = true, timer: ReturnType<typeof setTimeout> | undefined, expiry: ReturnType<typeof setTimeout> | undefined, pairExpires = 0
-const MIN_EXTENSION_VERSION = '0.4.1'
+const MIN_EXTENSION_VERSION = '0.6.0'
 const EXTENSION_STORES = [
   { label: 'localBrowser.storeInstall', url: 'https://chromewebstore.google.com/detail/hhcmgoofomhgciiibhipgmgkgnoenaoi' },
   { label: 'localBrowser.edgeStoreInstall', url: 'https://microsoftedge.microsoft.com/addons/detail/browserskill/emacgiaaaiojkkpkddmmdfhmokgmnikg' },
@@ -196,6 +206,19 @@ const extensionOutdated = computed(() => {
   const [a, b] = [versionParts(current), versionParts(MIN_EXTENSION_VERSION)]
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! < b[i]!
   return false
+})
+// Explains a daemon refusal, e.g. after only the extension auto-updated.
+const handshakeRejection = computed(() => {
+  const e = status.value.handshake_error
+  if (!e) return ''
+  const params = {
+    ext: e.extension_version || '?', extProtocol: e.extension_protocol || '?',
+    daemon: e.daemon_version || '?', daemonProtocol: e.daemon_protocol || '?',
+  }
+  const extMajor = Number.parseInt(e.extension_protocol || '', 10)
+  const daemonMajor = Number.parseInt(e.daemon_protocol || '', 10)
+  if (Number.isNaN(extMajor) || Number.isNaN(daemonMajor) || extMajor === daemonMajor) return e.message
+  return t(extMajor > daemonMajor ? 'localBrowser.serverOutdated' : 'localBrowser.extensionRejected', params)
 })
 const capabilities = [
   { icon: 'link', label: 'localBrowser.openPage' },
@@ -477,6 +500,14 @@ onBeforeUnmount(() => { alive = false; controller.abort(); clearTimeout(timer); 
     flex-shrink: 0;
     margin-top: 3px;
     color: var(--td-warning-color);
+  }
+
+  &.rejected {
+    color: var(--td-error-color);
+
+    .t-icon {
+      color: var(--td-error-color);
+    }
   }
 }
 
