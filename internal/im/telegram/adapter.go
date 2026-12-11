@@ -87,8 +87,11 @@ type telegramMsg struct {
 	From            *telegramUser   `json:"from"`
 	Chat            telegramChat    `json:"chat"`
 	Text            string          `json:"text"`
+	Caption         string          `json:"caption"`
 	Document        *telegramDoc    `json:"document"`
 	Photo           []telegramPhoto `json:"photo"`
+	Voice           *telegramAudio  `json:"voice"`
+	Audio           *telegramAudio  `json:"audio"`
 }
 
 type telegramUser struct {
@@ -106,6 +109,14 @@ type telegramChat struct {
 type telegramDoc struct {
 	FileID   string `json:"file_id"`
 	FileName string `json:"file_name"`
+	FileSize int64  `json:"file_size"`
+	MimeType string `json:"mime_type"`
+}
+
+// telegramAudio is a voice note (Message.voice, OGG/Opus from the record
+// button) or an audio file (Message.audio).
+type telegramAudio struct {
+	FileID   string `json:"file_id"`
 	FileSize int64  `json:"file_size"`
 	MimeType string `json:"mime_type"`
 }
@@ -172,6 +183,12 @@ func parseTelegramMessage(msg *telegramMsg) *im.IncomingMessage {
 		threadID = fmt.Sprintf("%d", msg.MessageThreadID)
 	}
 
+	// A photo, file or audio message carries its words in caption, not text.
+	text := msg.Text
+	if text == "" {
+		text = msg.Caption
+	}
+
 	incoming := &im.IncomingMessage{
 		Platform:    im.PlatformTelegram,
 		UserID:      userID,
@@ -181,12 +198,12 @@ func parseTelegramMessage(msg *telegramMsg) *im.IncomingMessage {
 		MessageID:   fmt.Sprintf("%d", msg.MessageID),
 		ThreadID:    threadID,
 		MessageType: im.MessageTypeText,
-		Content:     msg.Text,
+		Content:     text,
 	}
 
 	// For group messages, strip bot mention prefix (e.g., "/command@botname text" -> "text")
 	if chatType == im.ChatTypeGroup {
-		content := strings.TrimSpace(msg.Text)
+		content := strings.TrimSpace(text)
 		// Remove @bot mentions
 		if idx := strings.Index(content, " "); idx > 0 && strings.Contains(content[:idx], "@") {
 			content = strings.TrimSpace(content[idx+1:])
@@ -211,7 +228,46 @@ func parseTelegramMessage(msg *telegramMsg) *im.IncomingMessage {
 		incoming.FileSize = int64(largest.FileSize)
 	}
 
+	// Voice notes and audio files go through the agent's ASR, like WhatsApp's.
+	// DownloadFile hands FileName to the ASR model, which reads the format from
+	// its extension: Telegram's own file path ends in ".oga" for voice notes.
+	audio := msg.Voice
+	if audio == nil {
+		audio = msg.Audio
+	}
+	if audio != nil {
+		incoming.MessageType = im.MessageTypeVoice
+		incoming.FileKey = audio.FileID
+		incoming.FileName = voiceFileName(audio.MimeType)
+		incoming.FileSize = audio.FileSize
+	}
+
 	return incoming
+}
+
+// voiceFileName names a voice message for the ASR model by its MIME type
+// (voice notes are "audio/ogg"). It matches the WhatsApp adapter's.
+func voiceFileName(mimetype string) string {
+	mt := strings.ToLower(mimetype)
+	if i := strings.IndexByte(mt, ';'); i >= 0 {
+		mt = mt[:i]
+	}
+	switch strings.TrimSpace(mt) {
+	case "audio/mpeg", "audio/mp3":
+		return "voice.mp3"
+	case "audio/mp4", "audio/m4a", "audio/x-m4a":
+		return "voice.m4a"
+	case "audio/wav", "audio/x-wav", "audio/wave":
+		return "voice.wav"
+	case "audio/aac":
+		return "voice.aac"
+	case "audio/flac", "audio/x-flac":
+		return "voice.flac"
+	case "audio/amr":
+		return "voice.amr"
+	default:
+		return "voice.ogg"
+	}
 }
 
 // resolveChatID returns ChatID if set, otherwise falls back to UserID (for direct messages).
