@@ -124,7 +124,8 @@ func TestParseTelegramMessage_VoiceNote(t *testing.T) {
 		t.Errorf("MessageType = %q, want %q", incoming.MessageType, im.MessageTypeVoice)
 	}
 	if incoming.FileKey != "voice-1" || incoming.FileName != "voice.ogg" || incoming.FileSize != 12345 {
-		t.Errorf("file = (%q, %q, %d), want (voice-1, voice.ogg, 12345)", incoming.FileKey, incoming.FileName, incoming.FileSize)
+		t.Errorf("file = (%q, %q, %d), want (voice-1, voice.ogg, 12345)",
+			incoming.FileKey, incoming.FileName, incoming.FileSize)
 	}
 	if incoming.Content != "" {
 		t.Errorf("Content = %q, want empty (the transcript fills it)", incoming.Content)
@@ -188,7 +189,8 @@ func TestParseTelegramMessage_GroupCaptionMention(t *testing.T) {
 func TestParseUpdate_VoiceJSON(t *testing.T) {
 	raw := `{"update_id": 9, "message": {"message_id": 10, "from": {"id": 42, "first_name": "Joe"},
 		"chat": {"id": 42, "type": "private"}, "date": 1765440000,
-		"voice": {"duration": 4, "mime_type": "audio/ogg", "file_id": "AwACAgUAAxkBAAI", "file_unique_id": "AgAD", "file_size": 7316}}}`
+		"voice": {"duration": 4, "mime_type": "audio/ogg", "file_id": "AwACAgUAAxkBAAI",
+			"file_unique_id": "AgAD", "file_size": 7316}}}`
 	var update telegramUpdate
 	if err := json.Unmarshal([]byte(raw), &update); err != nil {
 		t.Fatalf("unmarshal: %v", err)
