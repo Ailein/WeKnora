@@ -403,13 +403,13 @@ func (a *Adapter) uploadFile(
 	url := fmt.Sprintf("https://api.telegram.org/bot%s/%s", a.botToken, method)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, &body)
 	if err != nil {
-		return fmt.Errorf("create request: %w", err)
+		return fmt.Errorf("create request: %w", redactToken(err, a.botToken))
 	}
 	req.Header.Set("Content-Type", form.FormDataContentType())
 
 	resp, err := uploadClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("do request: %w", err)
+		return fmt.Errorf("do request: %w", redactToken(err, a.botToken))
 	}
 	defer resp.Body.Close()
 
@@ -514,13 +514,13 @@ func (a *Adapter) callAPIWithResult(ctx context.Context, method string, body int
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(jsonBody))
 	if err != nil {
-		return fmt.Errorf("create request: %w", err)
+		return fmt.Errorf("create request: %w", redactToken(err, a.botToken))
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("do request: %w", err)
+		return fmt.Errorf("do request: %w", redactToken(err, a.botToken))
 	}
 	defer resp.Body.Close()
 
@@ -739,12 +739,12 @@ func (a *Adapter) DownloadFile(ctx context.Context, msg *im.IncomingMessage) (io
 	downloadURL := fmt.Sprintf("https://api.telegram.org/file/bot%s/%s", a.botToken, fileInfo.FilePath)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
 	if err != nil {
-		return nil, "", fmt.Errorf("create download request: %w", err)
+		return nil, "", fmt.Errorf("create download request: %w", redactToken(err, a.botToken))
 	}
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, "", fmt.Errorf("download file: %w", err)
+		return nil, "", fmt.Errorf("download file: %w", redactToken(err, a.botToken))
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
