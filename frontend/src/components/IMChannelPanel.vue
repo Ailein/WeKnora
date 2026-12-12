@@ -468,6 +468,11 @@
                 <t-input v-model="formData.credentials.allow_from" placeholder="123456789,987654321" />
                 <p class="form-desc">{{ $t('agentEditor.im.telegramAllowFromHint') }}</p>
               </div>
+              <div class="form-item">
+                <label class="form-label">{{ $t('agentEditor.im.telegramAllowGroups') }}</label>
+                <t-input v-model="formData.credentials.allow_groups" placeholder="-1001234567890" />
+                <p class="form-desc">{{ $t('agentEditor.im.telegramAllowGroupsHint') }}</p>
+              </div>
               <template v-if="formData.mode === 'webhook'">
                 <div class="form-item">
                   <label class="form-label">Secret Token</label>
@@ -719,6 +724,11 @@
                 <label class="form-label">{{ $t('agentEditor.im.whatsappAllowFrom') }}</label>
                 <t-input v-model="formData.credentials.allow_from" placeholder="8613800138000,15551234567" />
                 <p class="form-desc">{{ $t('agentEditor.im.whatsappAllowFromHint') }}</p>
+              </div>
+              <div class="form-item">
+                <label class="form-label">{{ $t('agentEditor.im.whatsappAllowGroups') }}</label>
+                <t-input v-model="formData.credentials.allow_groups" placeholder="120363012345678901@g.us" />
+                <p class="form-desc">{{ $t('agentEditor.im.whatsappAllowGroupsHint') }}</p>
               </div>
             </template>
           </div>

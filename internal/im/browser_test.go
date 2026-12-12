@@ -122,4 +122,12 @@ func TestSummaryExposesOnlyTelegramAllowlist(t *testing.T) {
 	if s := SummarizeIMChannel(IMChannel{Platform: "telegram", Credentials: types.JSON(`{"bot_token":"tok"}`)}); s.Credentials != nil {
 		t.Fatalf("no allowlist should expose nothing, got %s", s.Credentials)
 	}
+	// The group allowlist comes back too, alone or with allow_from, or the
+	// edit form would clear it on save.
+	creds := types.JSON(`{"bot_token":"tok","secret_token":"sec","allow_groups":"-100"}`)
+	s = SummarizeIMChannel(IMChannel{Platform: "telegram", Credentials: creds})
+	got, _ = ParseCredentials(s.Credentials)
+	if got["allow_groups"] != "-100" || got["bot_token"] != nil || got["secret_token"] != nil || len(got) != 1 {
+		t.Fatalf("summary credentials = %s", s.Credentials)
+	}
 }

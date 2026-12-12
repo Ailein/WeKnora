@@ -105,11 +105,18 @@ func PublicCredentials(platform string, cred types.JSON) types.JSON {
 	if err != nil {
 		return nil
 	}
-	allow := GetString(m, "allow_from")
-	if allow == "" {
+	// The allowlists are not secrets, and a form that did not get them back
+	// would clear them on its next save.
+	pub := map[string]string{}
+	for _, k := range []string{"allow_from", "allow_groups"} {
+		if v := GetString(m, k); v != "" {
+			pub[k] = v
+		}
+	}
+	if len(pub) == 0 {
 		return nil
 	}
-	b, err := json.Marshal(map[string]string{"allow_from": allow})
+	b, err := json.Marshal(pub)
 	if err != nil {
 		return nil
 	}

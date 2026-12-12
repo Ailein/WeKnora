@@ -61,8 +61,11 @@ type Adapter struct {
 	// personal account must not let any stranger drive the bot (and spend
 	// tokens) by default.
 	allowFrom map[string]bool
-	startedAt time.Time
-	media     *mediaCache
+	// allowGroups lists the groups the bot answers in ("allow_groups"); an
+	// empty list keeps it out of every group, whoever adds the number to one.
+	allowGroups *im.GroupAllowlist
+	startedAt   time.Time
+	media       *mediaCache
 
 	// Connection-state snapshot for the status API. whatsmeow dispatches
 	// events sequentially, but ChannelStatus is read from HTTP handlers and
@@ -85,17 +88,20 @@ type Adapter struct {
 	recovering atomic.Bool
 }
 
-func newAdapter(channelID string, client *whatsmeow.Client, allowFrom map[string]bool) *Adapter {
+func newAdapter(
+	channelID string, client *whatsmeow.Client, allowFrom map[string]bool, allowGroups *im.GroupAllowlist,
+) *Adapter {
 	return &Adapter{
-		channelID:  channelID,
-		client:     client,
-		allowFrom:  allowFrom,
-		startedAt:  time.Now(),
-		media:      newMediaCache(),
-		state:      im.ChannelStateConnecting,
-		stateSince: time.Now(),
-		connect:    client.Connect,
-		disconnect: client.Disconnect,
+		channelID:   channelID,
+		client:      client,
+		allowFrom:   allowFrom,
+		allowGroups: allowGroups,
+		startedAt:   time.Now(),
+		media:       newMediaCache(),
+		state:       im.ChannelStateConnecting,
+		stateSince:  time.Now(),
+		connect:     client.Connect,
+		disconnect:  client.Disconnect,
 	}
 }
 
@@ -389,8 +395,16 @@ func (a *Adapter) parseMessage(ctx context.Context, v *events.Message) *im.Incom
 	phone := a.senderPhone(ctx, &info)
 	if isGroup {
 		// Group messages only trigger the bot when it is @mentioned or the
-		// quoted message is the bot's own reply.
+		// quoted message is the bot's own reply, and only in the groups the
+		// channel allows. The DM allowlist does not apply here.
 		if !a.groupTriggered(msg) {
+			return nil
+		}
+		if group := info.Chat.String(); !a.allowGroups.Allows(group) {
+			if a.allowGroups.FirstRefusal(group) {
+				logger.Warnf(ctx, "[WhatsApp] Group %s is not in allow_groups: the bot does not answer there "+
+					"(add the ID to the channel's group allowlist to let it) channel=%s", group, a.channelID)
+			}
 			return nil
 		}
 	} else if !a.dmAllowed(phone) {

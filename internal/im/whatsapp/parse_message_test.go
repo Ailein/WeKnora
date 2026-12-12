@@ -53,9 +53,16 @@ func newOfflineClient(t *testing.T) *whatsmeow.Client {
 	return whatsmeow.NewClient(device, nil)
 }
 
+// newOfflineAdapter allows every group, so the tests of triggering and parsing
+// do not depend on the group allowlist (TestParseMessageGroupAllowlist does).
 func newOfflineAdapter(t *testing.T, allowFrom string) *Adapter {
 	t.Helper()
-	return newAdapter("ch-test", newOfflineClient(t), parseAllowFrom(allowFrom))
+	return newOfflineAdapterInGroups(t, allowFrom, "*")
+}
+
+func newOfflineAdapterInGroups(t *testing.T, allowFrom, allowGroups string) *Adapter {
+	t.Helper()
+	return newAdapter("ch-test", newOfflineClient(t), parseAllowFrom(allowFrom), im.ParseGroupAllowlist(allowGroups))
 }
 
 func msgEvent(chat, sender types.JID, msg *waE2E.Message) *events.Message {
@@ -231,6 +238,46 @@ func TestParseMessageGroupTrigger(t *testing.T) {
 
 	if got := a.parseMessage(ctx, msgEvent(group, peer, reply("12025550000@s.whatsapp.net"))); got != nil {
 		t.Errorf("reply to another member passed: %+v", got)
+	}
+}
+
+// Only the groups in allow_groups reach QA, even when the bot is @mentioned
+// there; an empty list keeps it out of every group. DMs follow allow_from.
+func TestParseMessageGroupAllowlist(t *testing.T) {
+	ctx := context.Background()
+	listed := types.NewJID("120363000000000001", types.GroupServer)
+	other := types.NewJID("120363000000000002", types.GroupServer)
+	peer := types.NewJID(testPeerPhone, types.DefaultUserServer)
+	mention := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+		Text:        proto.String("@" + testSelfPhone + " hi"),
+		ContextInfo: &waE2E.ContextInfo{MentionedJID: []string{testSelfPhone + "@s.whatsapp.net"}},
+	}}
+
+	none := newOfflineAdapterInGroups(t, "*", "")
+	for _, group := range []types.JID{listed, other} {
+		if got := none.parseMessage(ctx, msgEvent(group, peer, mention)); got != nil {
+			t.Errorf("empty allow_groups let %s through: %+v", group, got)
+		}
+	}
+	if got := none.parseMessage(ctx, msgEvent(peer, peer, textMsg("hi"))); got == nil {
+		t.Error("an empty allow_groups must leave DMs alone")
+	}
+
+	some := newOfflineAdapterInGroups(t, "", "120363000000000001@g.us")
+	got := some.parseMessage(ctx, msgEvent(listed, peer, mention))
+	if got == nil || got.ChatID != listed.String() || got.Content != "hi" {
+		t.Errorf("listed group: got %+v", got)
+	}
+	if got := some.parseMessage(ctx, msgEvent(other, peer, mention)); got != nil {
+		t.Errorf("unlisted group passed: %+v", got)
+	}
+	if got := some.parseMessage(ctx, msgEvent(listed, peer, textMsg("just chatting"))); got != nil {
+		t.Errorf("a listed group still needs a mention: %+v", got)
+	}
+
+	all := newOfflineAdapterInGroups(t, "", "*")
+	if got := all.parseMessage(ctx, msgEvent(other, peer, mention)); got == nil {
+		t.Error(`"*" must allow every group`)
 	}
 }
 

@@ -48,9 +48,10 @@ func (IMChannel) TableName() string {
 // IMChannelSummary is the HTTP-safe list shape for IM channels. Credentials
 // are never included — use Admin+ Create/Update responses to read back
 // values immediately after a mutation. WhatsApp is the one exception: its
-// credentials (device_jid, allow_from) carry no secret — the session keys
-// live in whatsmeow's own tables — and the edit form needs them back to
-// show the bound state and allowlist without forcing a re-pair.
+// credentials (device_jid, allow_from, allow_groups) carry no secret — the
+// session keys live in whatsmeow's own tables — and the edit form needs them
+// back to show the bound state and allowlists without forcing a re-pair.
+// Telegram returns only its allowlists (see PublicCredentials).
 type IMChannelSummary struct {
 	ID                    string     `json:"id"`
 	TenantID              uint64     `json:"tenant_id"`

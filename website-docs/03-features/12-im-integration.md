@@ -21,13 +21,13 @@ IM 集成将智能体接入企业微信、飞书、钉钉、Slack、Telegram 等
 | 飞书 `feishu` | **websocket**（长连接事件流）/ webhook | 是（流式卡片） | 是 | 是（`root_id`，顶层消息用自身 `message_id`） | `app_id`、`app_secret`、`verification_token`、`encrypt_key` |
 | Lark `lark` | 同飞书（同一适配器，`RegionLark` 指向 open.larksuite.com） | 是 | 是 | 是 | 同飞书 |
 | Slack `slack` | **websocket**（Socket Mode）/ webhook（Events API） | 是 | 是 | 是（`thread_ts`） | websocket：`app_token` + `bot_token`；webhook：`bot_token` + `signing_secret` |
-| Telegram `telegram` | **websocket**（长轮询 getUpdates）/ webhook | 是（消息编辑） | 是 | 是（Forum Topics 的 `message_thread_id`） | `bot_token`；webhook 另有 `secret_token` |
+| Telegram `telegram` | **websocket**（长轮询 getUpdates）/ webhook | 是（消息编辑） | 是 | 是（Forum Topics 的 `message_thread_id`） | `bot_token`；webhook 另有 `secret_token`；`allow_from`（允许的发送人，Telegram 数字用户 ID，逗号分隔，留空所有人可用，群里同样有效）、`allow_groups`（允许的群，群编号如 `-1001234567890`，`*` 放行所有群，留空不在任何群里回答） |
 | 钉钉 `dingtalk` | **websocket**（Stream 模式，v0.8.2 起仅支持此模式；升级迁移 000096 会把 webhook 渠道改为 websocket，需在钉钉开发者后台开启 Stream） | 是（AI 卡片） | 是 | 否 | `client_id`、`client_secret`、`card_template_id` |
 | Mattermost `mattermost` | **webhook**（仅支持 Outgoing Webhook + REST API） | 是 | 是 | 是（`root_id`） | `site_url`、`bot_token`、`outgoing_token`（必填）、`bot_user_id`、`post_to_main` |
 | 微信 `wechat`（iLink 机器人） | **longpoll**（强制；创建时后端强制 `mode=longpoll`、`output_mode=full`） | 否（仅整段输出） | 是 | 否 | `bot_token`、`ilink_bot_id`（均必填） |
 | QQ 机器人 `qqbot` | **websocket**（仅支持） | 否 | 否 | 否 | `app_id`、`client_secret`、`api_base_url`、`gateway_url` |
 | 云之家 `yunzhijia` | **webhook** / websocket（从 `send_msg_url` 推导 WS 地址） | 否 | 是 | 是（顶层 msgId / 回复 replyRootMsgId） | `send_msg_url`（必填）、`secret`、`app_id`、`app_secret`、`allowed_webhook_host_suffix`、`timeout_seconds` |
-| WhatsApp `whatsapp` | **websocket**（强制；whatsmeow 长连接，WhatsApp Web 多设备协议扫码配对，创建时后端强制 `output_mode=full`） | 否（消息高频编辑在非官方客户端上过于显眼） | 是（图片/文档/语音，语音经 ASR 转写后进入 QA） | 否 | `device_jid`（扫码配对后回填，必填；只能绑定本工作区扫码配对得到的设备，或本工作区渠道曾绑定过的号码，其他工作区的设备会被拒绝）、`allow_from`（私聊白名单，逗号分隔号码，`*` 放行所有，留空拒绝全部私聊；群聊需 @机器人或回复机器人消息） |
+| WhatsApp `whatsapp` | **websocket**（强制；whatsmeow 长连接，WhatsApp Web 多设备协议扫码配对，创建时后端强制 `output_mode=full`） | 否（消息高频编辑在非官方客户端上过于显眼） | 是（图片/文档/语音，语音经 ASR 转写后进入 QA） | 否 | `device_jid`（扫码配对后回填，必填；只能绑定本工作区扫码配对得到的设备，或本工作区渠道曾绑定过的号码，其他工作区的设备会被拒绝）、`allow_from`（私聊白名单，逗号分隔号码，`*` 放行所有，留空拒绝全部私聊；不管群聊）、`allow_groups`（群白名单，群编号如 `120363012345678901@g.us`，`*` 放行所有群，留空不在任何群里回答；名单里的群也要 @机器人或回复机器人消息） |
 
 ## 内置命令系统
 
@@ -49,6 +49,7 @@ IM 集成将智能体接入企业微信、飞书、钉钉、Slack、Telegram 等
 - **飞书/Lark**：群聊中通常需要 @机器人（长连接订阅到的群消息文本带 `@_user_N` 前缀，适配器循环剥除后再处理）；回复时群聊优先走 reply-in-thread（话题回复），若群不支持话题（错误码 230071 等）自动回退普通发消息（`adapter.go` 的 fallback 逻辑）。
 - **Slack**：群聊消息来自 `AppMentionEvent`（@机器人）以及 channel/group 的 `MessageEvent`（过滤 `BotID` 非空的机器人消息、非 `file_share` 的 subtype）；回复固定发在 thread 中（`thread_ts` 顶层消息用自身时间戳）。
 - **Telegram**：`group`/`supergroup` 判定为群聊，剥除 `@botname` 提及前缀；回复带 `reply_to_message_id`。
+- **WhatsApp 与 Telegram 的群白名单（`allow_groups`）**：只在名单里的群回答；留空在任何群里都不回答（谁把号码或 bot 拉进群都一样），`*` 放行所有群。不在名单的群里有人找机器人时，消息在进入问答之前丢弃（不回复、不建会话），每个群第一次时记一条 warn 日志，写出群编号（Telegram 还有群名），搜 `allow_groups` 就能找到，填进名单即可。WhatsApp 在名单里的群也要 @机器人或回复机器人消息才回答；Telegram 收到哪些群消息由 Telegram 决定：默认的隐私模式下只收到发给 bot 的命令和回复 bot 的消息，bot 是群管理员或关掉隐私模式（BotFather `/setprivacy`）就收到群里每一条。只想私聊的 Telegram bot，还可以在 BotFather 用 `/setjoingroups` 禁止别人把它拉进群。
 - **Mattermost**：Outgoing Webhook 触发词必须是消息**第一个词**，否则回调解析为空消息（`handler/im.go` 中有针对性的排查日志）；`post_to_main` 凭据控制回帖发主频道还是线程。
 - 会话隔离：`user` 模式下同一用户在"私聊"与"群 A""群 B"分别是不同 `ChannelSession`（key 含 `chat_id`）；`thread` 模式下同一线程内所有用户共享会话。
 

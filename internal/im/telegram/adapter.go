@@ -32,11 +32,14 @@ type Adapter struct {
 	botToken    string
 	secretToken string // optional X-Telegram-Bot-Api-Secret-Token for webhook verification
 	client      *LongConnClient
-	// allow limits who may talk to the bot in webhook mode; long polling
-	// filters in its handler instead (see filterHandler).
-	allow     allowList
-	channelID string
+	// gate limits which groups and senders the bot answers in webhook mode;
+	// long polling filters in its handler instead (see filterHandler).
+	gate gate
 }
+
+// extraChatTitle carries a group's title, for the log line that tells an
+// operator which group an ID outside allow_groups belongs to.
+const extraChatTitle = "chat_title"
 
 // NewWebhookAdapter creates a Telegram adapter for webhook mode.
 func NewWebhookAdapter(botToken, secretToken string) *Adapter {
@@ -102,8 +105,9 @@ type telegramUser struct {
 }
 
 type telegramChat struct {
-	ID   int64  `json:"id"`
-	Type string `json:"type"` // "private", "group", "supergroup", "channel"
+	ID    int64  `json:"id"`
+	Type  string `json:"type"` // "private", "group", "supergroup", "channel"
+	Title string `json:"title"`
 }
 
 type telegramDoc struct {
@@ -142,8 +146,7 @@ func (a *Adapter) ParseCallback(c *gin.Context) (*im.IncomingMessage, error) {
 	}
 
 	msg := parseUpdate(&update)
-	if msg != nil && !a.allow.allows(msg) {
-		logger.Infof(c.Request.Context(), "[Telegram] Message from %s dropped (not in allow_from) channel=%s", msg.UserID, a.channelID)
+	if msg != nil && !a.gate.admits(c.Request.Context(), msg) {
 		return nil, nil
 	}
 	return msg, nil
@@ -203,6 +206,9 @@ func parseTelegramMessage(msg *telegramMsg) *im.IncomingMessage {
 
 	// For group messages, strip bot mention prefix (e.g., "/command@botname text" -> "text")
 	if chatType == im.ChatTypeGroup {
+		if msg.Chat.Title != "" {
+			incoming.Extra = map[string]string{extraChatTitle: msg.Chat.Title}
+		}
 		content := strings.TrimSpace(text)
 		// Remove @bot mentions
 		if idx := strings.Index(content, " "); idx > 0 && strings.Contains(content[:idx], "@") {

@@ -56,7 +56,7 @@ func TestTempFileReadCloserRemovesFile(t *testing.T) {
 // survive the trailing Disconnected event whatsmeow emits while tearing the
 // socket down, or a dead pairing would show as a harmless reconnect.
 func TestConnStateTransitions(t *testing.T) {
-	a := newAdapter("ch-test", nil, nil)
+	a := newAdapter("ch-test", nil, nil, nil)
 
 	assertState := func(step, want string) {
 		t.Helper()
@@ -82,7 +82,7 @@ func TestConnStateTransitions(t *testing.T) {
 }
 
 func TestStreamReplacedIsTerminal(t *testing.T) {
-	a := newAdapter("ch-test", nil, nil)
+	a := newAdapter("ch-test", nil, nil, nil)
 	a.trackConnState(&events.Connected{})
 	a.trackConnState(&events.StreamReplaced{})
 	a.trackConnState(&events.Disconnected{})

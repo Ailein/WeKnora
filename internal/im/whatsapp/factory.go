@@ -24,8 +24,10 @@ const disconnectWait = 5 * time.Second
 //   - device_jid: JID of the linked device, filled in by the QR pairing flow
 //     (e.g. "8613800138000:12@s.whatsapp.net"). Required.
 //   - allow_from: comma-separated phone numbers allowed to DM the bot, or
-//     "*" for everyone. Empty means DMs are rejected (fail-closed); group
-//     messages always require an @mention of the bot.
+//     "*" for everyone. Empty means DMs are rejected (fail-closed).
+//   - allow_groups: group IDs ("120363…@g.us") the bot answers in, or "*"
+//     for every group. Empty means none. In those groups a message must
+//     @mention the bot or reply to one of its messages.
 //
 // The channel runs in "websocket" mode so the service-level Redis leader
 // election guarantees a single live socket per session across replicas —
@@ -60,7 +62,9 @@ func NewFactory(db *gorm.DB) im.AdapterFactory {
 		}
 
 		client := whatsmeow.NewClient(device, newLogBridge(shortID(channel.ID)))
-		adapter := newAdapter(channel.ID, client, parseAllowFrom(im.GetString(creds, "allow_from")))
+		adapter := newAdapter(channel.ID, client,
+			parseAllowFrom(im.GetString(creds, "allow_from")),
+			im.ParseGroupAllowlist(im.GetString(creds, "allow_groups")))
 		client.AddEventHandler(adapter.makeEventHandler(msgHandler))
 
 		wsCtx, wsCancel := context.WithCancel(context.Background())
