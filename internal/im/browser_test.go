@@ -103,29 +103,29 @@ func TestWithChannelBrowserRedirectsBrowserScope(t *testing.T) {
 
 func TestMergeTelegramCredentialsKeepsBlankSecrets(t *testing.T) {
 	old := types.JSON(`{"bot_token":"tok","secret_token":"sec","allow_from":"1"}`)
-	got, _ := ParseCredentials(MergeUpdatedCredentials("telegram", old, types.JSON(`{"bot_token":"","allow_from":"42"}`)))
+	got, _ := ParseCredentials(MergeUpdatedCredentials("telegram", Credentials(old), Credentials(`{"bot_token":"","allow_from":"42"}`)))
 	if got["bot_token"] != "tok" || got["secret_token"] != "sec" || got["allow_from"] != "42" {
 		t.Fatalf("merged = %v", got)
 	}
-	got, _ = ParseCredentials(MergeUpdatedCredentials("telegram", old, types.JSON(`{"bot_token":"new"}`)))
+	got, _ = ParseCredentials(MergeUpdatedCredentials("telegram", Credentials(old), Credentials(`{"bot_token":"new"}`)))
 	if got["bot_token"] != "new" {
 		t.Fatalf("a new token must replace the old one, got %v", got)
 	}
 }
 
 func TestSummaryExposesOnlyTelegramAllowlist(t *testing.T) {
-	s := SummarizeIMChannel(IMChannel{Platform: "telegram", Credentials: types.JSON(`{"bot_token":"tok","allow_from":"42"}`)})
+	s := SummarizeIMChannel(IMChannel{Platform: "telegram", Credentials: Credentials(`{"bot_token":"tok","allow_from":"42"}`)})
 	got, _ := ParseCredentials(s.Credentials)
 	if got["allow_from"] != "42" || got["bot_token"] != nil {
 		t.Fatalf("summary credentials = %s", s.Credentials)
 	}
-	if s := SummarizeIMChannel(IMChannel{Platform: "telegram", Credentials: types.JSON(`{"bot_token":"tok"}`)}); s.Credentials != nil {
+	if s := SummarizeIMChannel(IMChannel{Platform: "telegram", Credentials: Credentials(`{"bot_token":"tok"}`)}); s.Credentials != nil {
 		t.Fatalf("no allowlist should expose nothing, got %s", s.Credentials)
 	}
 	// The group allowlist comes back too, alone or with allow_from, or the
 	// edit form would clear it on save.
 	creds := types.JSON(`{"bot_token":"tok","secret_token":"sec","allow_groups":"-100"}`)
-	s = SummarizeIMChannel(IMChannel{Platform: "telegram", Credentials: creds})
+	s = SummarizeIMChannel(IMChannel{Platform: "telegram", Credentials: Credentials(creds)})
 	got, _ = ParseCredentials(s.Credentials)
 	if got["allow_groups"] != "-100" || got["bot_token"] != nil || got["secret_token"] != nil || len(got) != 1 {
 		t.Fatalf("summary credentials = %s", s.Credentials)

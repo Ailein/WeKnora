@@ -11,8 +11,6 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
-
-	"github.com/Tencent/WeKnora/internal/types"
 )
 
 // statusReportingAdapter is a webhook-shaped test adapter that also reports
@@ -130,7 +128,7 @@ func TestMirrorChannelStatusPublishesWithTTL(t *testing.T) {
 	plain := &IMChannel{
 		ID: "ch-plain", TenantID: 1, AgentID: "agent-status", Platform: "plain",
 		Enabled: true, Mode: "webhook", OutputMode: "full",
-		SessionMode: string(SessionModeUser), Credentials: types.JSON(`{}`),
+		SessionMode: string(SessionModeUser), Credentials: Credentials(`{}`),
 	}
 	if err := svc.StartChannel(plain); err != nil {
 		t.Fatalf("start plain channel: %v", err)
@@ -170,7 +168,7 @@ func TestLastStartErrorRecordsAndClears(t *testing.T) {
 	ghost := &IMChannel{
 		ID: "ch-ghost", TenantID: 1, AgentID: "agent-status", Platform: "ghost",
 		Enabled: true, Mode: "webhook", OutputMode: "full",
-		SessionMode: string(SessionModeUser), Credentials: types.JSON(`{}`),
+		SessionMode: string(SessionModeUser), Credentials: Credentials(`{}`),
 	}
 	if err := svc.StartChannel(ghost); err == nil {
 		t.Fatal("unknown platform should fail")

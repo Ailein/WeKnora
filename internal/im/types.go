@@ -16,19 +16,19 @@ import (
 // IMChannel represents an IM channel configuration stored in the database.
 // Each channel binds to an agent and contains platform-specific credentials.
 type IMChannel struct {
-	ID              string     `json:"id"          gorm:"type:varchar(36);primaryKey;default:uuid_generate_v4()"`
-	TenantID        uint64     `json:"tenant_id"   gorm:"not null;index:idx_im_channels_tenant"`
-	AgentID         string     `json:"agent_id"    gorm:"type:varchar(36);not null;index:idx_im_channels_agent"`
-	Platform        string     `json:"platform"    gorm:"type:varchar(20);not null"`
-	Name            string     `json:"name"        gorm:"type:varchar(255);not null;default:''"`
-	Enabled         bool       `json:"enabled"     gorm:"not null;default:true"`
-	Mode            string     `json:"mode"        gorm:"type:varchar(20);not null;default:'websocket'"`
-	OutputMode      string     `json:"output_mode"       gorm:"type:varchar(20);not null;default:'stream'"`
-	Locale          string     `json:"locale"            gorm:"type:varchar(16);not null;default:''"`
-	KnowledgeBaseID string     `json:"knowledge_base_id" gorm:"type:varchar(36);default:''"`
-	BotIdentity     string     `json:"bot_identity"      gorm:"type:varchar(255);not null;default:'';uniqueIndex:idx_im_channels_bot_identity,where:deleted_at IS NULL AND bot_identity != ''"`
-	SessionMode     string     `json:"session_mode"      gorm:"type:varchar(20);not null;default:'user'"`
-	Credentials     types.JSON `json:"credentials"       gorm:"type:jsonb;not null;default:'{}'"`
+	ID              string      `json:"id"          gorm:"type:varchar(36);primaryKey;default:uuid_generate_v4()"`
+	TenantID        uint64      `json:"tenant_id"   gorm:"not null;index:idx_im_channels_tenant"`
+	AgentID         string      `json:"agent_id"    gorm:"type:varchar(36);not null;index:idx_im_channels_agent"`
+	Platform        string      `json:"platform"    gorm:"type:varchar(20);not null"`
+	Name            string      `json:"name"        gorm:"type:varchar(255);not null;default:''"`
+	Enabled         bool        `json:"enabled"     gorm:"not null;default:true"`
+	Mode            string      `json:"mode"        gorm:"type:varchar(20);not null;default:'websocket'"`
+	OutputMode      string      `json:"output_mode"       gorm:"type:varchar(20);not null;default:'stream'"`
+	Locale          string      `json:"locale"            gorm:"type:varchar(16);not null;default:''"`
+	KnowledgeBaseID string      `json:"knowledge_base_id" gorm:"type:varchar(36);default:''"`
+	BotIdentity     string      `json:"bot_identity"      gorm:"type:varchar(255);not null;default:'';uniqueIndex:idx_im_channels_bot_identity,where:deleted_at IS NULL AND bot_identity != ''"`
+	SessionMode     string      `json:"session_mode"      gorm:"type:varchar(20);not null;default:'user'"`
+	Credentials     Credentials `json:"-"                 gorm:"type:jsonb;not null;default:'{}'"`
 	// HandoffConfig holds the automatic human-handoff trigger settings
 	// (keywords, fallback threshold, auto-reply, notification webhook).
 	// See HandoffConfig / ParseHandoffConfig in handoff.go for the shape.
@@ -45,9 +45,9 @@ func (IMChannel) TableName() string {
 	return "im_channels"
 }
 
-// IMChannelSummary is the HTTP-safe list shape for IM channels. Credentials
-// are never included — use Admin+ Create/Update responses to read back
-// values immediately after a mutation. WhatsApp is the one exception: its
+// IMChannelSummary is the HTTP-safe response shape for IM channels.
+// Credentials are not returned by list or mutation endpoints; callers observe
+// presence via CredentialsConfigured. WhatsApp is the one exception: its
 // credentials (device_jid, allow_from, allow_groups) carry no secret — the
 // session keys live in whatsmeow's own tables — and the edit form needs them
 // back to show the bound state and allowlists without forcing a re-pair.
@@ -90,7 +90,7 @@ func SummarizeIMChannel(ch IMChannel) IMChannelSummary {
 		OutputMode:            ch.OutputMode,
 		Locale:                ch.Locale,
 		KnowledgeBaseID:       ch.KnowledgeBaseID,
-		BotIdentity:           ch.BotIdentity,
+		BotIdentity:           sanitizeBotIdentityForResponse(ch.BotIdentity),
 		SessionMode:           ch.SessionMode,
 		CredentialsConfigured: imCredentialsConfigured(ch.Credentials),
 		HandoffConfig:         ch.HandoffConfig,
@@ -99,7 +99,7 @@ func SummarizeIMChannel(ch IMChannel) IMChannelSummary {
 		UpdatedAt:             ch.UpdatedAt,
 	}
 	if ch.Platform == string(PlatformWhatsApp) {
-		summary.Credentials = ch.Credentials
+		summary.Credentials = types.JSON(ch.Credentials)
 	} else if pub := PublicCredentials(ch.Platform, ch.Credentials); pub != nil {
 		// Telegram's sender allowlist is not a secret; the token stays redacted.
 		summary.Credentials = pub
@@ -116,9 +116,35 @@ func SummarizeIMChannels(channels []IMChannel) []IMChannelSummary {
 	return out
 }
 
-func imCredentialsConfigured(cred types.JSON) bool {
-	s := strings.TrimSpace(string(cred))
-	return s != "" && s != "{}"
+func imCredentialsConfigured(cred Credentials) bool {
+	if IsEmptyOrNullCredentials(cred) {
+		return false
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(cred, &raw); err != nil {
+		return false
+	}
+	return hasConfiguredCredentialValue(raw)
+}
+
+func hasConfiguredCredentialValue(v any) bool {
+	switch val := v.(type) {
+	case string:
+		return strings.TrimSpace(val) != ""
+	case map[string]any:
+		for _, child := range val {
+			if hasConfiguredCredentialValue(child) {
+				return true
+			}
+		}
+	case []any:
+		for _, elem := range val {
+			if hasConfiguredCredentialValue(elem) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (ch *IMChannel) BeforeCreate(tx *gorm.DB) error {
@@ -237,11 +263,11 @@ func (ch *IMChannel) computeBotIdentity() string {
 		}
 	case "telegram":
 		if botToken := str("bot_token"); botToken != "" {
-			// Use the bot ID part (before the colon) as identity.
+			// Use only the public numeric bot ID (before the colon) as identity;
+			// never store a raw token when the delimiter is absent.
 			if idx := strings.Index(botToken, ":"); idx > 0 {
 				return "telegram:" + botToken[:idx]
 			}
-			return "telegram:" + botToken
 		}
 	case "dingtalk":
 		if clientID := str("client_id"); clientID != "" {
@@ -249,7 +275,7 @@ func (ch *IMChannel) computeBotIdentity() string {
 		}
 	case "mattermost":
 		if tok := str("outgoing_token"); tok != "" {
-			return "mattermost:wh:" + tok
+			return hashMattermostBotIdentity(tok)
 		}
 	case "wechat":
 		if botID := str("ilink_bot_id"); botID != "" {
@@ -282,6 +308,68 @@ func (ch *IMChannel) computeBotIdentity() string {
 		}
 	}
 	return ""
+}
+
+const (
+	mattermostLegacyBotIdentityPrefix = "mattermost:wh:"
+	mattermostHashedBotIdentityPrefix = "mattermost:wh:sha256:"
+)
+
+func hashMattermostBotIdentity(tok string) string {
+	return fmt.Sprintf("%s%x", mattermostHashedBotIdentityPrefix, sha256.Sum256([]byte(tok)))
+}
+
+// candidateBotIdentities returns the canonical bot_identity along with any
+// legacy pre-hash representation so duplicate detection still matches rows
+// created before Mattermost tokens were hashed.
+func (ch *IMChannel) candidateBotIdentities() []string {
+	primary := ch.computeBotIdentity()
+	if primary == "" {
+		return nil
+	}
+	out := []string{primary}
+	if ch.Platform == "mattermost" {
+		creds := make(map[string]interface{})
+		if err := json.Unmarshal(ch.Credentials, &creds); err == nil {
+			if tok, ok := creds["outgoing_token"].(string); ok && tok != "" {
+				legacy := mattermostLegacyBotIdentityPrefix + tok
+				if legacy != primary {
+					out = append(out, legacy)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// sanitizeBotIdentityForResponse ensures legacy unhashed Mattermost or
+// malformed Telegram bot_identity rows cannot leak raw tokens in HTTP responses.
+func sanitizeBotIdentityForResponse(identity string) string {
+	if strings.HasPrefix(identity, mattermostHashedBotIdentityPrefix) {
+		return identity
+	}
+	if strings.HasPrefix(identity, mattermostLegacyBotIdentityPrefix) {
+		suffix := strings.TrimPrefix(identity, mattermostLegacyBotIdentityPrefix)
+		return hashMattermostBotIdentity(suffix)
+	}
+	const telegramPrefix = "telegram:"
+	if strings.HasPrefix(identity, telegramPrefix) {
+		suffix := strings.TrimPrefix(identity, telegramPrefix)
+		if suffix == "" || isASCIIDigits(suffix) {
+			return identity
+		}
+		return ""
+	}
+	return identity
+}
+
+func isASCIIDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return len(s) > 0
 }
 
 // ChannelSession maps an IM channel (user+chat combination) to a WeKnora session.

@@ -1,52 +1,38 @@
 package postgres
 
 import (
-	"context"
+	"strings"
 	"testing"
 
-	"github.com/DATA-DOG/go-sqlmock"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/stretchr/testify/require"
-	gormpostgres "gorm.io/driver/postgres"
-	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
+	"gorm.io/gorm/clause"
 )
 
-// pg_search 0.25 fails a keyword query whose WHERE has NOT over the
-// generated-question predicate with "Unsupported query shape"; the exclusion
-// must stay in the IS NOT TRUE form it accepts.
-func TestKeywordsRetrieveGeneratedQuestionExclusionShape(t *testing.T) {
-	var queries []string
-	recordAll := sqlmock.QueryMatcherFunc(func(_, actual string) error {
-		queries = append(queries, actual)
-		return nil
-	})
-	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(recordAll))
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, mock.ExpectationsWereMet()); _ = db.Close() })
-	gdb, err := gorm.Open(gormpostgres.New(gormpostgres.Config{Conn: db}), &gorm.Config{
-		DisableAutomaticPing: true,
-		Logger:               logger.Default.LogMode(logger.Silent),
-	})
-	require.NoError(t, err)
-	repo := NewPostgresRetrieveEngineRepository(gdb).(*pgRepository)
+// ParadeDB parses || inside a BM25 query as its "match any" operator, so the
+// generated-question exclusion used to make every keyword query fail with
+// "Unsupported query shape (SQLSTATE XX000)". concat() keeps the SQL standard
+// operator out of the statement.
+func TestGeneratedQuestionExclusionClauseUsesConcat(t *testing.T) {
+	exclusion := generatedQuestionExclusionClause([]string{"kb-1", "kb-2"})
+	if exclusion == nil {
+		t.Fatal("expected a clause for a non-empty KB list")
+	}
+	expr, ok := exclusion.(clause.Expr)
+	if !ok {
+		t.Fatalf("want clause.Expr, got %T", exclusion)
+	}
+	if strings.Contains(expr.SQL, "||") {
+		t.Fatalf("clause still contains ||: %s", expr.SQL)
+	}
+	if !strings.Contains(expr.SQL, "starts_with(source_id, concat(chunk_id, '-'))") {
+		t.Fatalf("clause does not build the prefix with concat: %s", expr.SQL)
+	}
+	if len(expr.Vars) != 2 {
+		t.Fatalf("want 2 placeholder vars, got %d", len(expr.Vars))
+	}
+}
 
-	mock.ExpectQuery("score function probe").
-		WillReturnRows(sqlmock.NewRows([]string{"score_function"}).AddRow("paradedb.score"))
-	mock.ExpectQuery("keyword retrieval").
-		WithArgs("kb-off", "pizza", true, "kb-off", 5).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "score"}))
-
-	_, err = repo.KeywordsRetrieve(context.Background(), types.RetrieveParams{
-		Query: "pizza", TopK: 5,
-		KnowledgeBaseIDs:              []string{"kb-off"},
-		ExcludeGeneratedQuestionKBIDs: []string{"kb-off"},
-	})
-	require.NoError(t, err)
-
-	require.Len(t, queries, 2)
-	keywordSQL := queries[1]
-	require.Contains(t, keywordSQL,
-		"(knowledge_base_id IN ($4) AND "+types.GeneratedQuestionRowPredicate("")+") IS NOT TRUE")
-	require.NotContains(t, keywordSQL, "NOT (")
+func TestGeneratedQuestionExclusionClauseEmptyList(t *testing.T) {
+	if got := generatedQuestionExclusionClause(nil); got != nil {
+		t.Fatalf("want nil clause for an empty KB list, got %v", got)
+	}
 }

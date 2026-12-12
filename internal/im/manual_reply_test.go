@@ -139,7 +139,7 @@ func newManualReplyFixture(t *testing.T) (*Service, *manualReplyTestAdapter, *ma
 		Mode:        "webhook", // avoids leader election in tests; irrelevant to SendManualReply
 		OutputMode:  "full",
 		SessionMode: string(SessionModeUser),
-		Credentials: types.JSON(`{"device_jid":"8613800138000:12@s.whatsapp.net"}`),
+		Credentials: Credentials(`{"device_jid":"8613800138000:12@s.whatsapp.net"}`),
 	}
 	if err := db.Create(channel).Error; err != nil {
 		t.Fatalf("create channel: %v", err)

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -364,7 +365,15 @@ func redactedDebugConfig(config map[string]string) map[string]string {
 	return out
 }
 
-func modelDebugRequestPreview(model *types.Model, input string, documents []string, opts ModelDebugOptions, fileName string, fileSize int64) gin.H {
+func modelDebugRequestPreview(
+	ctx context.Context,
+	model *types.Model,
+	input string,
+	documents []string,
+	opts ModelDebugOptions,
+	fileName string,
+	fileSize int64,
+) gin.H {
 	preview := gin.H{
 		"model_id":   model.ID,
 		"model_name": model.Name,
@@ -380,15 +389,17 @@ func modelDebugRequestPreview(model *types.Model, input string, documents []stri
 	if fileName != "" {
 		preview["file"] = gin.H{"name": fileName, "size": fileSize}
 	}
-	if model.Parameters.ExtraConfig != nil {
-		preview["model_extra_config"] = redactedDebugConfig(model.Parameters.ExtraConfig)
-	}
-	if len(model.Parameters.CustomHeaders) > 0 {
-		headerNames := make([]string, 0, len(model.Parameters.CustomHeaders))
-		for name := range model.Parameters.CustomHeaders {
-			headerNames = append(headerNames, name)
+	if !model.IsBuiltin || types.IsSystemAdminFromContext(ctx) {
+		if model.Parameters.ExtraConfig != nil {
+			preview["model_extra_config"] = redactedDebugConfig(model.Parameters.ExtraConfig)
 		}
-		preview["custom_header_names"] = headerNames
+		if len(model.Parameters.CustomHeaders) > 0 {
+			headerNames := make([]string, 0, len(model.Parameters.CustomHeaders))
+			for name := range model.Parameters.CustomHeaders {
+				headerNames = append(headerNames, name)
+			}
+			preview["custom_header_names"] = headerNames
+		}
 	}
 	return preview
 }
@@ -551,7 +562,7 @@ func (h *ModelHandler) DebugModel(c *gin.Context) {
 		}
 	}
 
-	requestPreview := modelDebugRequestPreview(model, input, documents, opts, fileName, fileSize)
+	requestPreview := modelDebugRequestPreview(ctx, model, input, documents, opts, fileName, fileSize)
 	observations := gin.H{}
 
 	switch model.Type {

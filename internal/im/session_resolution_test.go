@@ -48,6 +48,16 @@ func newResolutionService(t *testing.T) *Service {
 	require.NoError(t, err)
 	t.Cleanup(func() { _, _ = m.Close() })
 	require.NoError(t, m.Up())
+	// Fork: the fork's IM columns come from its own migration track.
+	forkDriver, err := sqlitemigrate.WithInstance(sqlDB,
+		&sqlitemigrate.Config{MigrationsTable: "fork_schema_migrations"})
+	require.NoError(t, err)
+	forkRoot, err := filepath.Abs(filepath.Join("..", "..", "migrations", "fork", "sqlite"))
+	require.NoError(t, err)
+	fm, err := migrate.NewWithDatabaseInstance("file://"+forkRoot, "sqlite3", forkDriver)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = fm.Close() })
+	require.NoError(t, fm.Up())
 	return &Service{db: db, sessionService: &resolutionSessionService{db: db}}
 }
 

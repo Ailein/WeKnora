@@ -12,10 +12,12 @@ import (
 	"net/http"
 	"net/textproto"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf16"
 
 	"github.com/gin-gonic/gin"
@@ -92,6 +94,7 @@ type telegramUpdate struct {
 type telegramMsg struct {
 	MessageID       int             `json:"message_id"`
 	MessageThreadID int             `json:"message_thread_id"`
+	IsTopicMessage  bool            `json:"is_topic_message"`
 	From            *telegramUser   `json:"from"`
 	Chat            telegramChat    `json:"chat"`
 	Text            string          `json:"text"`
@@ -186,8 +189,11 @@ func parseTelegramMessage(msg *telegramMsg) *im.IncomingMessage {
 		}
 	}
 
+	// message_thread_id names a forum topic only when is_topic_message is set.
+	// A reply in a group without topics carries the id of its reply chain
+	// there, and sending to that id fails with "message thread not found".
 	threadID := ""
-	if msg.MessageThreadID != 0 {
+	if msg.IsTopicMessage && msg.MessageThreadID != 0 {
 		threadID = fmt.Sprintf("%d", msg.MessageThreadID)
 	}
 
@@ -209,17 +215,11 @@ func parseTelegramMessage(msg *telegramMsg) *im.IncomingMessage {
 		Content:     text,
 	}
 
-	// For group messages, strip bot mention prefix (e.g., "/command@botname text" -> "text")
 	if chatType == im.ChatTypeGroup {
 		if msg.Chat.Title != "" {
 			incoming.Extra = map[string]string{extraChatTitle: msg.Chat.Title}
 		}
-		content := strings.TrimSpace(text)
-		// Remove @bot mentions
-		if idx := strings.Index(content, " "); idx > 0 && strings.Contains(content[:idx], "@") {
-			content = strings.TrimSpace(content[idx+1:])
-		}
-		incoming.Content = content
+		incoming.Content = stripGroupAddressing(text)
 	}
 
 	// Handle document
@@ -279,6 +279,28 @@ func voiceFileName(mimetype string) string {
 	default:
 		return "voice.ogg"
 	}
+}
+
+// addressedCommandRe matches a bot command with the bot's name attached, the
+// form Telegram clients send in a group: "/command@botname".
+var addressedCommandRe = regexp.MustCompile(`^(/[A-Za-z0-9_]+)@[A-Za-z0-9_]+$`)
+
+// stripGroupAddressing removes the way a group message addresses the bot and
+// keeps what was said to it: "@botname question" becomes "question" and
+// "/command@botname args" becomes "/command args".
+func stripGroupAddressing(text string) string {
+	content := strings.TrimSpace(text)
+	first, rest := content, ""
+	if idx := strings.IndexFunc(content, unicode.IsSpace); idx > 0 {
+		first, rest = content[:idx], strings.TrimSpace(content[idx:])
+	}
+	if m := addressedCommandRe.FindStringSubmatch(first); m != nil {
+		return strings.TrimSpace(m[1] + " " + rest)
+	}
+	if rest != "" && strings.Contains(first, "@") {
+		return rest
+	}
+	return content
 }
 
 // resolveChatID returns ChatID if set, otherwise falls back to UserID (for direct messages).
@@ -605,7 +627,7 @@ func (a *Adapter) StartStream(ctx context.Context, incoming *im.IncomingMessage)
 	// Send initial "thinking" message
 	body := map[string]interface{}{
 		"chat_id": chatID,
-		"text":    "正在思考...",
+		"text":    im.ThinkingPlaceholder(ctx),
 	}
 	if incoming.ThreadID != "" {
 		if tid, err := strconv.Atoi(incoming.ThreadID); err == nil {

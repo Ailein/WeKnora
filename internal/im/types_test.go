@@ -274,19 +274,19 @@ func TestMergeUpdatedCredentials(t *testing.T) {
 
 	// Empty-ish updates keep the stored credentials on every platform.
 	for _, empty := range []string{"", "{}", "null", "  "} {
-		if got := MergeUpdatedCredentials("wecom", old, types.JSON(empty)); string(got) != string(old) {
+		if got := MergeUpdatedCredentials("wecom", Credentials(old), Credentials(empty)); string(got) != string(old) {
 			t.Errorf("empty update %q replaced credentials: got %s", empty, got)
 		}
 	}
 
 	// Non-whatsapp platforms replace wholesale.
 	next := types.JSON(`{"bot_token":"tok"}`)
-	if got := MergeUpdatedCredentials("slack", old, next); string(got) != string(next) {
+	if got := MergeUpdatedCredentials("slack", Credentials(old), Credentials(next)); string(got) != string(next) {
 		t.Errorf("slack update = %s, want %s", got, next)
 	}
 
 	// WhatsApp update without device_jid inherits it from the stored value.
-	merged := MergeUpdatedCredentials("whatsapp", old, types.JSON(`{"allow_from":"222"}`))
+	merged := MergeUpdatedCredentials("whatsapp", Credentials(old), Credentials(`{"allow_from":"222"}`))
 	m, err := ParseCredentials(merged)
 	if err != nil {
 		t.Fatalf("merged credentials unparsable: %v", err)
@@ -297,12 +297,12 @@ func TestMergeUpdatedCredentials(t *testing.T) {
 
 	// WhatsApp update with an explicit device_jid wins (re-pair flow).
 	repaired := types.JSON(`{"device_jid":"555:12@s.whatsapp.net","allow_from":"222"}`)
-	if got := MergeUpdatedCredentials("whatsapp", old, repaired); string(got) != string(repaired) {
+	if got := MergeUpdatedCredentials("whatsapp", Credentials(old), Credentials(repaired)); string(got) != string(repaired) {
 		t.Errorf("re-pair update = %s, want %s", got, repaired)
 	}
 
 	// Nothing stored to inherit: update passes through unchanged.
-	got := MergeUpdatedCredentials("whatsapp", types.JSON(`{}`), types.JSON(`{"allow_from":"222"}`))
+	got := MergeUpdatedCredentials("whatsapp", Credentials(`{}`), Credentials(`{"allow_from":"222"}`))
 	gm, err := ParseCredentials(got)
 	if err != nil || GetString(gm, "device_jid") != "" {
 		t.Errorf("unexpected device_jid in %s (err=%v)", got, err)
@@ -310,12 +310,12 @@ func TestMergeUpdatedCredentials(t *testing.T) {
 }
 
 func TestSummarizeIMChannelCredentialsExposure(t *testing.T) {
-	wa := IMChannel{Platform: "whatsapp", Credentials: types.JSON(`{"device_jid":"555:11@s.whatsapp.net"}`)}
+	wa := IMChannel{Platform: "whatsapp", Credentials: Credentials(`{"device_jid":"555:11@s.whatsapp.net"}`)}
 	if got := SummarizeIMChannel(wa).Credentials; len(got) == 0 {
 		t.Error("whatsapp summary must include credentials for the edit form")
 	}
 
-	slack := IMChannel{Platform: "slack", Credentials: types.JSON(`{"bot_token":"secret"}`)}
+	slack := IMChannel{Platform: "slack", Credentials: Credentials(`{"bot_token":"secret"}`)}
 	if got := SummarizeIMChannel(slack).Credentials; len(got) != 0 {
 		t.Errorf("slack summary leaked credentials: %s", got)
 	}

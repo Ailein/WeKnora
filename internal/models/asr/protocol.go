@@ -115,7 +115,8 @@ func newASR(config *Config) (ASR, error) {
 }
 
 // protocolASR adapts a protocol client to the ASR interface and refuses an
-// upload the vendor has documented it will not take, before sending it.
+// upload the vendor has documented it will not take, before sending it, as
+// an api.RejectedError.
 type protocolASR struct {
 	inner     api.Transcriber
 	settings  api.TranscriptionsSettings
@@ -145,14 +146,16 @@ func (a *protocolASR) Transcribe(ctx context.Context, audio []byte, fileName str
 		why = " (" + notConverted.Error() + ")"
 	}
 	if limit := a.settings.MaxFileBytes; limit > 0 && len(audio) > limit {
-		return nil, fmt.Errorf("%s transcription: the audio is %.1f MB; %s accepts at most %d MB per file%s",
-			a.modelName, float64(len(audio))/(1<<20), a.vendor, limit>>20, why)
+		return nil, &api.RejectedError{Reason: fmt.Sprintf(
+			"%s transcription: the audio is %.1f MB; %s accepts at most %d MB per file%s",
+			a.modelName, float64(len(audio))/(1<<20), a.vendor, limit>>20, why)}
 	}
 	if formats := a.settings.Formats; len(formats) > 0 {
 		ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(fileName)), ".")
 		if !slices.Contains(formats, ext) {
-			return nil, fmt.Errorf("%s transcription: %s accepts %s audio, not %q%s",
-				a.modelName, a.vendor, strings.Join(formats, "/"), fileName, why)
+			return nil, &api.RejectedError{Reason: fmt.Sprintf(
+				"%s transcription: %s accepts %s audio, not %q%s",
+				a.modelName, a.vendor, strings.Join(formats, "/"), fileName, why)}
 		}
 	}
 	return a.send(ctx, audio, fileName)

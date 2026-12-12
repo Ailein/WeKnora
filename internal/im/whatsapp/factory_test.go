@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/im"
-	"github.com/Tencent/WeKnora/internal/types"
 )
 
 // The credential errors surface in the channel UI and must fire before the
@@ -24,7 +23,7 @@ func TestFactoryCredentialErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			channel := &im.IMChannel{ID: "ch-factory", Credentials: types.JSON(tc.creds)}
+			channel := &im.IMChannel{ID: "ch-factory", Credentials: im.Credentials(tc.creds)}
 			_, _, err := factory(ctx, channel, nil)
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Errorf("err = %v, want containing %q", err, tc.wantErr)
