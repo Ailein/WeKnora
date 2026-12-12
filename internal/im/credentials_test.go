@@ -678,6 +678,10 @@ func TestCredentials_PostgreSQLRoundTrip(t *testing.T) {
 			deleted_at TIMESTAMPTZ
 		)
 	`).Error)
+	// Fork: IMChannel also saves these, and an existing table may predate them.
+	require.NoError(t, db.Exec(`ALTER TABLE im_channels
+		ADD COLUMN IF NOT EXISTS handoff_config JSONB NOT NULL DEFAULT '{}',
+		ADD COLUMN IF NOT EXISTS browser_config JSONB NOT NULL DEFAULT '{}'`).Error)
 
 	id := uuid.New().String()
 	t.Cleanup(func() {
