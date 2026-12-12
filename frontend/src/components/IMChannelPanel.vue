@@ -249,7 +249,7 @@
               <t-textarea v-model="formData.handoff.autoReply" :autosize="{ minRows: 2, maxRows: 4 }"
                 :placeholder="$t('agentEditor.im.handoff.autoReplyPlaceholder')" />
             </div>
-            <div v-if="formData.platform === 'whatsapp'" class="form-item">
+            <div v-if="MANUAL_REPLY_PLATFORMS.has(formData.platform)" class="form-item">
               <label class="form-label">{{ $t('agentEditor.im.handoff.timeout') }}</label>
               <t-input-number v-model="formData.handoff.timeoutMinutes" :min="5" :max="1440" style="width: 100%;" />
               <p class="form-desc">{{ $t('agentEditor.im.handoff.timeoutHint') }}</p>
@@ -753,6 +753,7 @@ import {
 import { useChatResourcesStore } from '@/stores/chatResources';
 import type { IMChannel } from '@/api/agent';
 import {
+  MANUAL_REPLY_PLATFORMS,
   defaultHandoffForm,
   handoffConfigFromForm,
   handoffFormFromConfig,

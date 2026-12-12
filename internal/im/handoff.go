@@ -20,9 +20,9 @@ import (
 // Automatic human handoff: a channel can be configured to hand a conversation
 // to operators when the user asks for a human (keyword trigger) or when the
 // bot fails to answer several messages in a row (fallback trigger). Firing a
-// trigger silences the bot (human takeover, WhatsApp only — the one platform
-// operators can reply into from the console), tells the user, and notifies
-// operators through a configurable webhook.
+// trigger silences the bot (human takeover, only on the platforms operators
+// can reply into from the console: see manualReplyPlatforms), tells the user,
+// and notifies operators through a configurable webhook.
 
 const (
 	// Bounds keep a channel config from turning the trigger into noise (or a
@@ -337,8 +337,8 @@ func (s *Service) triggerHandoff(
 		updates["handoff_notified_at"] = now
 	}
 	// Human handling only where operators can actually answer from the console
-	// (WhatsApp). Elsewhere the trigger still notifies — the operator answers
-	// out-of-band — but silencing the bot would strand the user.
+	// (WhatsApp, Telegram). Elsewhere the trigger still notifies — the
+	// operator answers out-of-band — but silencing the bot would strand the user.
 	if ManualReplySupported(cs.Platform) && cs.HandlingMode != HandlingModeHuman {
 		expires := now.Add(time.Duration(cfg.TimeoutMinutes) * time.Minute)
 		updates["handling_mode"] = HandlingModeHuman

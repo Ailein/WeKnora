@@ -81,7 +81,7 @@ type InboxItem struct {
 	LastMessageRole    string     `json:"last_message_role"`
 	LastMessageAt      *time.Time `json:"last_message_at,omitempty"`
 	// ManualReplySupported tells the composer whether operators can answer
-	// this conversation from the console (currently WhatsApp only).
+	// this conversation from the console (see manualReplyPlatforms).
 	ManualReplySupported bool `json:"manual_reply_supported"`
 }
 

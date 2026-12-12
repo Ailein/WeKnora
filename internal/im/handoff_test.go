@@ -331,25 +331,25 @@ func TestTriggerHandoffCooldownAndUnsupportedPlatform(t *testing.T) {
 		t.Fatalf("persisted during cooldown = %+v, want just the trigger message", msgSvc.created)
 	}
 
-	// Platform without console replies (telegram): notify + auto-reply, but
+	// Platform without console replies (feishu): notify + auto-reply, but
 	// never silence a bot the operator cannot stand in for.
-	tg := &ChannelSession{
-		Platform: "telegram", UserID: "42",
-		SessionID: "session-tg", TenantID: 1, AgentID: channel.AgentID, IMChannelID: channel.ID,
+	feishu := &ChannelSession{
+		Platform: "feishu", UserID: "ou_42",
+		SessionID: "session-feishu", TenantID: 1, AgentID: channel.AgentID, IMChannelID: channel.ID,
 	}
-	createManualReplySession(t, svc.db, tg)
-	tgSession := &types.Session{ID: tg.SessionID, TenantID: 1}
-	tgMsg := &IncomingMessage{Platform: "telegram", UserID: tg.UserID, Content: "转人工"}
-	if !svc.handoffGate(context.Background(), channel, tg, tgSession, tgMsg, adapter) {
+	createManualReplySession(t, svc.db, feishu)
+	feishuSession := &types.Session{ID: feishu.SessionID, TenantID: 1}
+	feishuMsg := &IncomingMessage{Platform: "feishu", UserID: feishu.UserID, Content: "转人工"}
+	if !svc.handoffGate(context.Background(), channel, feishu, feishuSession, feishuMsg, adapter) {
 		t.Fatal("keyword message must be consumed on unsupported platforms too")
 	}
-	tgRow := reloadChannelSession(t, svc, tg.ID)
-	if tgRow.HandlingMode != HandlingModeBot || tgRow.HandoffNotifiedAt == nil {
-		t.Fatalf("telegram row = mode=%s notified=%v, want bot mode with stamped notification",
-			tgRow.HandlingMode, tgRow.HandoffNotifiedAt)
+	feishuRow := reloadChannelSession(t, svc, feishu.ID)
+	if feishuRow.HandlingMode != HandlingModeBot || feishuRow.HandoffNotifiedAt == nil {
+		t.Fatalf("feishu row = mode=%s notified=%v, want bot mode with stamped notification",
+			feishuRow.HandlingMode, feishuRow.HandoffNotifiedAt)
 	}
 	if len(adapter.sent) != 1 {
-		t.Fatalf("telegram trigger deliveries = %d, want the auto-reply", len(adapter.sent))
+		t.Fatalf("feishu trigger deliveries = %d, want the auto-reply", len(adapter.sent))
 	}
 	rec.waitOne(t)
 }

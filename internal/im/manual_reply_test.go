@@ -179,13 +179,29 @@ func TestManualReplyIncomingAddressing(t *testing.T) {
 	if group.ChatType != ChatTypeGroup || group.ChatID != "1234-5678@g.us" {
 		t.Fatalf("group envelope = %+v, want group chat addressed by stored JID", group)
 	}
+
+	// Telegram: a private chat's ID is the user's ID, which the adapter sends
+	// to when ChatID is empty; a group is its chat ID, and a thread-mode row
+	// keeps the topic the bot answers in.
+	tgDM := manualReplyIncoming(&ChannelSession{Platform: "telegram", UserID: "7000012345"})
+	if tgDM.ChatType != ChatTypeDirect || tgDM.UserID != "7000012345" || tgDM.ChatID != "" || tgDM.ThreadID != "" {
+		t.Fatalf("telegram DM envelope = %+v, want direct chat addressed by user ID", tgDM)
+	}
+	topic := manualReplyIncoming(&ChannelSession{
+		Platform: "telegram", UserID: "7000012345", ChatID: "-1001234567890", ThreadID: "77",
+	})
+	if topic.ChatType != ChatTypeGroup || topic.ChatID != "-1001234567890" || topic.ThreadID != "77" {
+		t.Fatalf("telegram topic envelope = %+v, want the group and its topic", topic)
+	}
 }
 
 func TestManualReplySupported(t *testing.T) {
-	if !ManualReplySupported("whatsapp") || !ManualReplySupported("WhatsApp") {
-		t.Fatal("whatsapp must support manual replies (case-insensitive)")
+	for _, p := range []string{"whatsapp", "WhatsApp", "telegram", "Telegram"} {
+		if !ManualReplySupported(p) {
+			t.Fatalf("platform %q must support manual replies (case-insensitive)", p)
+		}
 	}
-	for _, p := range []string{"telegram", "feishu", "slack", ""} {
+	for _, p := range []string{"feishu", "slack", ""} {
 		if ManualReplySupported(p) {
 			t.Fatalf("platform %q unexpectedly reports manual-reply support", p)
 		}
@@ -296,12 +312,13 @@ func TestSendManualReplyErrorPaths(t *testing.T) {
 	}
 
 	// Unsupported platform mapping.
-	tg := &ChannelSession{
-		Platform: "telegram", UserID: "42",
-		SessionID: "session-tg", TenantID: 1, IMChannelID: channel.ID,
+	feishu := &ChannelSession{
+		Platform: "feishu", UserID: "ou_42",
+		SessionID: "session-feishu", TenantID: 1, IMChannelID: channel.ID,
 	}
-	createManualReplySession(t, svc.db, tg)
-	if _, err := svc.SendManualReply(context.Background(), 1, "session-tg", "hi", nil); !errors.Is(err, ErrManualReplyUnsupported) {
+	createManualReplySession(t, svc.db, feishu)
+	_, err := svc.SendManualReply(context.Background(), 1, "session-feishu", "hi", nil)
+	if !errors.Is(err, ErrManualReplyUnsupported) {
 		t.Fatalf("unsupported-platform error = %v, want ErrManualReplyUnsupported", err)
 	}
 
@@ -428,6 +445,44 @@ func TestSendManualReplyWithAttachments(t *testing.T) {
 	}
 	if msg.ID != persisted.ID {
 		t.Fatalf("returned message %q does not match persisted %q", msg.ID, persisted.ID)
+	}
+}
+
+func TestSendManualReplyToTelegram(t *testing.T) {
+	// The fixture's adapter stands in for Telegram's: what matters here is that
+	// a Telegram conversation is accepted, files included, and addressed from
+	// the stored row alone.
+	svc, adapter, msgSvc, channel := newManualReplyFixture(t)
+	cs := &ChannelSession{
+		Platform:    "telegram",
+		UserID:      "7000012345",
+		SessionID:   "session-tg",
+		TenantID:    1,
+		AgentID:     channel.AgentID,
+		IMChannelID: channel.ID,
+	}
+	createManualReplySession(t, svc.db, cs)
+
+	atts := []*ReplyAttachment{
+		{Kind: MessageTypeImage, FileName: "poster.png", MimeType: "image/png", Data: []byte("png")},
+	}
+	if _, err := svc.SendManualReply(context.Background(), 1, "session-tg", "你好，我是客服", atts); err != nil {
+		t.Fatalf("SendManualReply: %v", err)
+	}
+	if len(adapter.sent) != 1 {
+		t.Fatalf("adapter deliveries = %d, want 1", len(adapter.sent))
+	}
+	delivered := adapter.sent[0]
+	if delivered.incoming.Platform != PlatformTelegram || delivered.incoming.UserID != "7000012345" ||
+		delivered.incoming.ChatType != ChatTypeDirect || delivered.incoming.ChatID != "" {
+		t.Fatalf("delivered addressing = %+v, want a Telegram DM to the stored user", delivered.incoming)
+	}
+	if delivered.reply.Content != "你好，我是客服" || len(delivered.reply.Attachments) != 1 {
+		t.Fatalf("delivered reply = %+v, want the text and its image", delivered.reply)
+	}
+	if len(msgSvc.created) != 1 || msgSvc.created[0].Channel != ManualReplyChannel ||
+		len(msgSvc.created[0].Images) != 1 {
+		t.Fatalf("persisted = %+v, want one manual reply with its image", msgSvc.created)
 	}
 }
 

@@ -141,10 +141,10 @@ func TestListInboxPinningAndFilters(t *testing.T) {
 	a.PeerName = "张三"
 	createManualReplySession(t, svc.db, a)
 
-	// B：机器人处理、telegram、无渠道绑定，最近消息最新。
+	// B：机器人处理、飞书、无渠道绑定，最近消息最新。
 	newest := now.Add(-time.Minute)
 	b := inboxTestChannelSession("cs-b", "sess-b", 1)
-	b.Platform = "telegram"
+	b.Platform = "feishu"
 	b.IMChannelID = ""
 	b.LastMessageAt = &newest
 	createManualReplySession(t, svc.db, b)
@@ -190,7 +190,7 @@ func TestListInboxPinningAndFilters(t *testing.T) {
 		t.Fatalf("应联出会话标题，got %q", itemA.Title)
 	}
 	if list.Items[1].ManualReplySupported {
-		t.Fatal("telegram 会话不应支持控制台回复")
+		t.Fatal("飞书会话不应支持控制台回复")
 	}
 	if itemC := list.Items[2]; itemC.HandlingMode != HandlingModeBot || itemC.HandlingExpiresAt != nil {
 		t.Fatalf("过期接管应显示为 bot，got %+v", itemC)

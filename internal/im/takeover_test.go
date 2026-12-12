@@ -103,15 +103,17 @@ func TestSetSessionHandlingValidation(t *testing.T) {
 		t.Fatalf("cross-tenant error = %v, want ErrHandlingNotIMSession", err)
 	}
 
-	tg := &ChannelSession{
-		Platform: "telegram", UserID: "42",
-		SessionID: "session-tg", TenantID: 1, IMChannelID: channel.ID,
+	feishu := &ChannelSession{
+		Platform: "feishu", UserID: "ou_42",
+		SessionID: "session-feishu", TenantID: 1, IMChannelID: channel.ID,
 	}
-	createManualReplySession(t, svc.db, tg)
-	if _, err := svc.SetSessionHandling(context.Background(), 1, "session-tg", "human", -1); !errors.Is(err, ErrHandlingUnsupported) {
+	createManualReplySession(t, svc.db, feishu)
+	_, err := svc.SetSessionHandling(context.Background(), 1, "session-feishu", "human", -1)
+	if !errors.Is(err, ErrHandlingUnsupported) {
 		t.Fatalf("unsupported-platform error = %v, want ErrHandlingUnsupported", err)
 	}
-	if _, err := svc.GetSessionHandling(context.Background(), 1, "session-tg"); !errors.Is(err, ErrHandlingUnsupported) {
+	_, err = svc.GetSessionHandling(context.Background(), 1, "session-feishu")
+	if !errors.Is(err, ErrHandlingUnsupported) {
 		t.Fatalf("unsupported-platform get error = %v, want ErrHandlingUnsupported", err)
 	}
 }

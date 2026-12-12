@@ -11,6 +11,14 @@ export interface HandoffForm {
   webhookFormat: NonNullable<IMHandoffConfig['webhook_format']>
 }
 
+/**
+ * 运营能在控制台接管、人工回复的 IM 平台，与后端 internal/im/manual_reply.go 的
+ * manualReplyPlatforms 保持一致。转人工只在这些平台让机器人静默（所以才有接管时长）；
+ * 对话页在这些平台的会话里把输入框换成人工回复。收件箱不看这里，用服务端给的
+ * manual_reply_supported。
+ */
+export const MANUAL_REPLY_PLATFORMS = new Set(['whatsapp', 'telegram'])
+
 const MAX_KEYWORDS = 20
 const MAX_KEYWORD_CHARS = 50
 

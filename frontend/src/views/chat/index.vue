@@ -268,6 +268,7 @@ import {
 import botmsg from './components/botmsg.vue';
 import usermsg from './components/usermsg.vue';
 import { getMessageList, getSession, forkSession, rewindSession, sendImManualReply, getImSessionHandling, setImSessionHandling } from "@/api/chat/index";
+import { MANUAL_REPLY_PLATFORMS } from '@/components/imHandoff';
 import { resolveForkAffordance } from './forkPoint';
 import { rewindSkipMessage } from './rewindNotice';
 import { rewindPrefillText, rewindBlockedByOutgoingWork, canReplaceRewindTranscript, shouldApplyRewindLocally, rewindHistoryHasMore, keepMessagesThroughRewindPoint, rewindableMessageIds, rewindHttpConflictCode, rewindConflictI18nKey } from './rewindView';
@@ -468,13 +469,12 @@ watch(session_id, (id) => {
 });
 
 // ===== IM 人工回复（human takeover）=====
-// 支持人工回复的 IM 平台，与后端 internal/im/manual_reply.go 的
-// manualReplyPlatforms 保持一致。会话来自这些平台时，输入框切换为
+// 会话来自支持人工回复的 IM 平台（MANUAL_REPLY_PLATFORMS，与后端
+// internal/im/manual_reply.go 的 manualReplyPlatforms 保持一致）时，输入框切换为
 // 人工回复模式：内容直发给 IM 对方，不触发 QA（避免"网页里问、对方
 // 看不到、还污染该用户对话上下文"的误用）。
-const MANUAL_IM_REPLY_PLATFORMS = ['whatsapp'];
 const isManualImSession = computed(() =>
-    !props.embeddedMode && MANUAL_IM_REPLY_PLATFORMS.includes(currentSession.value?.im_platform || ''));
+    !props.embeddedMode && MANUAL_REPLY_PLATFORMS.has(currentSession.value?.im_platform || ''));
 const manualImPlatformLabel = computed(() => {
     const platform = currentSession.value?.im_platform;
     return platform ? t(`agentEditor.im.${platform}`) : '';

@@ -5,9 +5,13 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -292,9 +296,133 @@ func (a *Adapter) SendReply(ctx context.Context, incoming *im.IncomingMessage, r
 	text := im.FormatIMDisplayContent(reply.Content, im.StreamDisplayFinal)
 
 	for _, part := range splitMessageText(text) {
+		if strings.TrimSpace(part) == "" {
+			continue // Telegram rejects a message with no text; files can come alone
+		}
 		if err := a.sendMessage(ctx, chatID, incoming.ThreadID, part); err != nil {
 			return err
 		}
+	}
+	// Files follow the text in the order they were attached. A failed upload
+	// stops the rest, as a failed text part does: the caller treats the whole
+	// reply as undelivered.
+	for i, att := range reply.Attachments {
+		if err := a.sendAttachment(ctx, chatID, incoming.ThreadID, att); err != nil {
+			return fmt.Errorf("telegram send attachment %d/%d: %w", i+1, len(reply.Attachments), err)
+		}
+	}
+	return nil
+}
+
+// maxPhotoBytes is the Bot API's limit on a photo sent with sendPhoto. A larger
+// image goes as a document, which may be up to 50 MB (im.MaxIMAttachmentBytes
+// keeps every file under that).
+const maxPhotoBytes = 10 << 20
+
+// uploadClient sends files. A 32 MB document needs longer than the 15 seconds
+// httpClient allows a whole call.
+var uploadClient = secutils.NewSSRFSafeHTTPClient(secutils.SSRFSafeHTTPClientConfig{
+	Timeout:      2 * time.Minute,
+	MaxRedirects: 5,
+})
+
+// apiError is a Bot API call that answered ok=false.
+type apiError struct {
+	method      string
+	code        int
+	description string
+}
+
+func (e *apiError) Error() string {
+	return fmt.Sprintf("telegram API %s failed (%d): %s", e.method, e.code, e.description)
+}
+
+// sendAttachment sends one file: an image as a photo, anything else as a
+// document. An image over the photo limit, or one Telegram refuses as a photo
+// (a format or a size it cannot shrink, answered with 400), goes as a document,
+// which Telegram takes as it is.
+func (a *Adapter) sendAttachment(ctx context.Context, chatID, threadID string, att *im.ReplyAttachment) error {
+	if att == nil || len(att.Data) == 0 {
+		return fmt.Errorf("empty attachment payload")
+	}
+	if att.Kind == im.MessageTypeImage && len(att.Data) <= maxPhotoBytes {
+		err := a.uploadFile(ctx, "sendPhoto", "photo", chatID, threadID, att)
+		var refused *apiError
+		if !errors.As(err, &refused) || refused.code != http.StatusBadRequest {
+			return err
+		}
+		logger.Warnf(ctx, "[Telegram] Photo refused, sending %s as a document: %v", att.FileName, err)
+	}
+	return a.uploadFile(ctx, "sendDocument", "document", chatID, threadID, att)
+}
+
+// formQuoteEscaper escapes a quoted form value as multipart.Writer does, and
+// drops line breaks, which would end the part's header early.
+var formQuoteEscaper = strings.NewReplacer("\\", "\\\\", `"`, "\\\"", "\r", "", "\n", "")
+
+// uploadFile posts one file to a Bot API send method as multipart/form-data,
+// the only way the API takes a file that is not already on Telegram.
+func (a *Adapter) uploadFile(
+	ctx context.Context, method, field, chatID, threadID string, att *im.ReplyAttachment,
+) error {
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	if err := form.WriteField("chat_id", chatID); err != nil {
+		return fmt.Errorf("write chat_id: %w", err)
+	}
+	if _, err := strconv.Atoi(threadID); err == nil {
+		if err := form.WriteField("message_thread_id", threadID); err != nil {
+			return fmt.Errorf("write message_thread_id: %w", err)
+		}
+	}
+	name := path.Base(att.FileName)
+	if name == "" || name == "." || name == "/" {
+		name = "file"
+	}
+	mimeType := att.MimeType
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+	// The file name goes in as UTF-8 inside quotes, as multipart.CreateFormFile
+	// writes it (and as Telegram reads it): Chinese names arrive intact.
+	header := make(textproto.MIMEHeader)
+	header.Set("Content-Disposition",
+		fmt.Sprintf(`form-data; name="%s"; filename="%s"`, field, formQuoteEscaper.Replace(name)))
+	header.Set("Content-Type", mimeType)
+	part, err := form.CreatePart(header)
+	if err != nil {
+		return fmt.Errorf("create %s part: %w", field, err)
+	}
+	if _, err := part.Write(att.Data); err != nil {
+		return fmt.Errorf("write %s part: %w", field, err)
+	}
+	if err := form.Close(); err != nil {
+		return fmt.Errorf("close form: %w", err)
+	}
+
+	url := fmt.Sprintf("https://api.telegram.org/bot%s/%s", a.botToken, method)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, &body)
+	if err != nil {
+		return fmt.Errorf("create request: %w", err)
+	}
+	req.Header.Set("Content-Type", form.FormDataContentType())
+
+	resp, err := uploadClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("do request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	var apiResp struct {
+		OK          bool   `json:"ok"`
+		ErrorCode   int    `json:"error_code"`
+		Description string `json:"description"`
+	}
+	if err := im.DecodeIMResponse(resp.Body, &apiResp); err != nil {
+		return fmt.Errorf("decode response: %w", err)
+	}
+	if !apiResp.OK {
+		return &apiError{method: method, code: apiResp.ErrorCode, description: apiResp.Description}
 	}
 	return nil
 }

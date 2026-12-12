@@ -34,7 +34,8 @@ const (
 	// documents combined). Matches the web composer's per-message cap.
 	ManualReplyMaxAttachments = 5
 	// manualReplyMaxImageBytes is WhatsApp's practical ceiling for an inline
-	// image; larger files must travel as documents.
+	// image; larger files must travel as documents. (Telegram's photo limit is
+	// lower; its adapter sends a larger image as a document by itself.)
 	manualReplyMaxImageBytes = 16 << 20
 	// manualReplyMaxFileBytes mirrors the inbound IM attachment cap.
 	manualReplyMaxFileBytes = MaxIMAttachmentBytes
@@ -60,8 +61,14 @@ type manualReplyCaps struct {
 //   - whatsapp: DMs store the bare phone in user_id (SendReply falls back to
 //     phone@s.whatsapp.net) and groups store the full group JID in chat_id
 //     (parsed directly); quote-building is skipped when MessageID is empty.
+//   - telegram: DMs leave chat_id empty and SendReply sends to user_id, which
+//     is also the ID of the private chat; groups store the group's ID in
+//     chat_id, and a thread-mode row's thread_id is the topic the bot answers
+//     in. Text goes out like the bot's (Markdown, retried as plain text, split
+//     at 4096 characters); images go as photos, other files as documents.
 var manualReplyPlatforms = map[string]manualReplyCaps{
 	string(PlatformWhatsApp): {Media: true},
+	string(PlatformTelegram): {Media: true},
 }
 
 // ManualReplySupported reports whether operators can send manual replies into
@@ -88,12 +95,14 @@ var (
 // manualReplyIncoming rebuilds the addressing envelope an adapter's SendReply
 // needs from the durable ChannelSession row. ChatID is only ever populated for
 // group chats (adapters leave it empty for DMs), so its presence doubles as
-// the chat-type signal.
+// the chat-type signal. ThreadID is set only on thread-mode rows, where it
+// names the thread the bot answers in, so the operator's reply lands there too.
 func manualReplyIncoming(cs *ChannelSession) *IncomingMessage {
 	incoming := &IncomingMessage{
 		Platform: Platform(cs.Platform),
 		UserID:   cs.UserID,
 		ChatID:   cs.ChatID,
+		ThreadID: cs.ThreadID,
 		ChatType: ChatTypeDirect,
 	}
 	if cs.ChatID != "" {
@@ -164,9 +173,9 @@ func manualReplyMessageMedia(attachments []*ReplyAttachment) (types.MessageImage
 // ever be used.
 //
 // Delivery requires the adapter runtime on THIS instance. In multi-instance
-// deployments a websocket adapter (WhatsApp) lives only on the elected leader,
-// so requests landing elsewhere fail with ErrManualReplyNotRunning rather than
-// being forwarded.
+// deployments a websocket adapter (WhatsApp, Telegram long polling) lives only
+// on the elected leader, so requests landing elsewhere fail with
+// ErrManualReplyNotRunning rather than being forwarded.
 func (s *Service) SendManualReply(
 	ctx context.Context, tenantID uint64, sessionID, content string, attachments []*ReplyAttachment,
 ) (*types.Message, error) {

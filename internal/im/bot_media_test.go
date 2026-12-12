@@ -51,7 +51,7 @@ func TestExtractBotImageAttachmentsBasic(t *testing.T) {
 func TestExtractBotImageAttachmentsUnsupportedPlatform(t *testing.T) {
 	fetched := stubBotImageFetch(t, map[string][]byte{"https://a/x.png": []byte("x")})
 	content := "![x](https://a/x.png)"
-	cleaned, atts := extractBotImageAttachments(context.Background(), content, PlatformTelegram)
+	cleaned, atts := extractBotImageAttachments(context.Background(), content, PlatformFeishu)
 	if atts != nil || cleaned != content {
 		t.Fatalf("non-media platform must pass through, got %q atts=%d", cleaned, len(atts))
 	}

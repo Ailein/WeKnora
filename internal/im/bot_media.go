@@ -7,9 +7,10 @@ package im
 // gate operator manual replies), those images are downloaded server-side and
 // delivered as real media messages instead of URL text.
 //
-// Only the non-streaming send path is wired: every media-capable platform
-// today (WhatsApp) intentionally does not implement StreamSender, and the
-// streaming Finalize contract has no attachment channel.
+// Only the non-streaming send path is wired: the streaming Finalize contract
+// has no attachment channel. WhatsApp does not implement StreamSender, so all
+// its answers take that path; Telegram streams, so only its full-output
+// answers and the stream fallback do, and a streamed answer keeps the links.
 
 import (
 	"context"
