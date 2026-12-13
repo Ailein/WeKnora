@@ -110,6 +110,9 @@ type telegramUser struct {
 	FirstName string `json:"first_name"`
 	LastName  string `json:"last_name"`
 	Username  string `json:"username"`
+	// LanguageCode is the IETF tag of the language the person's Telegram app
+	// is set to ("en", "zh-hans", "ms"), when Telegram knows it.
+	LanguageCode string `json:"language_code"`
 }
 
 type telegramChat struct {
@@ -221,6 +224,13 @@ func parseTelegramMessage(msg *telegramMsg) *im.IncomingMessage {
 		}
 		incoming.Content = stripGroupAddressing(text)
 	}
+	language := ""
+	if msg.From != nil {
+		language = msg.From.LanguageCode
+	}
+	if said, ok := startText(incoming.Content, language); ok {
+		incoming.Content = said
+	}
 
 	// Handle document
 	if msg.Document != nil {
@@ -278,6 +288,33 @@ func voiceFileName(mimetype string) string {
 		return "voice.amr"
 	default:
 		return "voice.ogg"
+	}
+}
+
+// startText says what a person meant by Telegram's /start, which no command of
+// WeKnora's answers. Telegram sends it when someone presses Start in a chat with
+// the bot: the first time they open it, and every time they open a link to it
+// with a start parameter (https://t.me/<bot>?start=<parameter>), whose
+// parameter comes after it, "/start <parameter>". The parameter is what the
+// link was made to say (a sign-in code, a reference), so it reaches the agent
+// as the message; a bare /start is a greeting, in the language of the person's
+// Telegram app. ok is false for anything else, which is left as it is.
+func startText(content, languageCode string) (said string, ok bool) {
+	fields := strings.Fields(content)
+	if len(fields) == 0 || !strings.EqualFold(fields[0], "/start") {
+		return "", false
+	}
+	if len(fields) > 1 {
+		return strings.Join(fields[1:], " "), true
+	}
+	lang := strings.ToLower(languageCode)
+	switch {
+	case strings.HasPrefix(lang, "zh"):
+		return "你好", true
+	case strings.HasPrefix(lang, "ms"), strings.HasPrefix(lang, "id"):
+		return "Hai", true
+	default:
+		return "Hi", true
 	}
 }
 

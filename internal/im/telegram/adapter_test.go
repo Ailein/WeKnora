@@ -135,6 +135,56 @@ func TestParseTelegramMessage_GroupCommandAddressedToBot(t *testing.T) {
 	}
 }
 
+// Telegram's Start button sends /start, with the start parameter of the link
+// that opened the chat after it. Neither is a command WeKnora answers: the
+// parameter reaches the agent as what the person said, and a bare /start as a
+// greeting in their Telegram's language.
+func TestParseTelegramMessage_StartSaysWhatThePersonMeant(t *testing.T) {
+	tests := []struct {
+		chat     string
+		text     string
+		language string
+		want     string
+	}{
+		{"private", "/start GC-7K2M-9Q4P", "zh-hans", "GC-7K2M-9Q4P"},
+		{"private", "/start GC-7K2M-9Q4P", "", "GC-7K2M-9Q4P"},
+		{"private", "/start", "zh-hans", "你好"},
+		{"private", "/start", "ms", "Hai"},
+		{"private", "/start", "en", "Hi"},
+		{"private", "/start", "", "Hi"},
+		{"private", "  /START  ", "zh-hant", "你好"},
+		{"supergroup", "/start@weknora_bot GC-7K2M-9Q4P", "en", "GC-7K2M-9Q4P"},
+		{"supergroup", "/start@weknora_bot", "ms", "Hai"},
+		// anything else stays as it was: other commands, and /start inside a sentence
+		{"private", "/help", "zh-hans", "/help"},
+		{"private", "/started", "en", "/started"},
+		{"private", "how do I /start", "en", "how do I /start"},
+	}
+	for _, tt := range tests {
+		incoming := parseTelegramMessage(&telegramMsg{
+			MessageID: 510,
+			From:      &telegramUser{ID: 1006, FirstName: "Siti", LanguageCode: tt.language},
+			Chat:      telegramChat{ID: -7777, Type: tt.chat},
+			Text:      tt.text,
+		})
+		if incoming.Content != tt.want {
+			t.Errorf("Content for %q (%s, %q) = %q, want %q", tt.text, tt.chat, tt.language, incoming.Content, tt.want)
+		}
+	}
+}
+
+// The language arrives in the update's from.language_code.
+func TestParseUpdate_StartGreetingInTheAppsLanguage(t *testing.T) {
+	var update telegramUpdate
+	body := `{"update_id":1,"message":{"message_id":7,"from":{"id":42,"first_name":"Siti","language_code":"ms"},"chat":{"id":42,"type":"private"},"text":"/start"}}`
+	if err := json.Unmarshal([]byte(body), &update); err != nil {
+		t.Fatal(err)
+	}
+	if got := parseUpdate(&update).Content; got != "Hai" {
+		t.Errorf("Content = %q, want %q", got, "Hai")
+	}
+}
+
 // The question sent along with a photo or a document arrives as "caption",
 // not "text".
 func TestParseUpdate_CaptionIsTheQuestion(t *testing.T) {
