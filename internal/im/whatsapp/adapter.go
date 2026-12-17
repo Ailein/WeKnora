@@ -2,6 +2,7 @@ package whatsapp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -24,9 +25,10 @@ import (
 
 // Compile-time checks.
 var (
-	_ im.Adapter        = (*Adapter)(nil)
-	_ im.FileDownloader = (*Adapter)(nil)
-	_ im.StatusReporter = (*Adapter)(nil)
+	_ im.Adapter          = (*Adapter)(nil)
+	_ im.FileDownloader   = (*Adapter)(nil)
+	_ im.StatusReporter   = (*Adapter)(nil)
+	_ im.OutboundResolver = (*Adapter)(nil)
 )
 
 const (
@@ -84,6 +86,8 @@ type Adapter struct {
 	runCtx     context.Context
 	connect    func() error
 	disconnect func()
+	// isOnWhatsApp wraps client.IsOnWhatsApp, replaced in tests.
+	isOnWhatsApp func(ctx context.Context, phones []string) ([]types.IsOnWhatsAppResponse, error)
 	// recovering guards against overlapping ClientOutdated recoveries.
 	recovering atomic.Bool
 }
@@ -102,6 +106,8 @@ func newAdapter(
 		stateSince:  time.Now(),
 		connect:     client.Connect,
 		disconnect:  client.Disconnect,
+
+		isOnWhatsApp: client.IsOnWhatsApp,
 	}
 }
 
@@ -658,7 +664,7 @@ func (a *Adapter) SendReply(ctx context.Context, incoming *im.IncomingMessage, r
 			msg = &waE2E.Message{Conversation: proto.String(segment)}
 		}
 		if _, err := a.client.SendMessage(ctx, chatJID, msg); err != nil {
-			return fmt.Errorf("whatsapp send segment %d/%d: %w", i+1, len(segments), err)
+			return segmentSendError(i, len(segments), err)
 		}
 	}
 
@@ -727,6 +733,69 @@ func (a *Adapter) replyTarget(incoming *im.IncomingMessage) (types.JID, error) {
 		return types.NewJID(incoming.UserID, types.DefaultUserServer), nil
 	}
 	return types.JID{}, fmt.Errorf("no reply target on incoming message")
+}
+
+// segmentSendError wraps a failed segment send, marking the failures after
+// which WhatsApp may hold some of the reply anyway. Either earlier segments
+// went out, or this one was sent and its acknowledgement never came. A caller that must
+// never send twice (an outbound opening) keeps such a send in doubt instead of
+// retrying it.
+func segmentSendError(i, total int, err error) error {
+	err = fmt.Errorf("whatsapp send segment %d/%d: %w", i+1, total, err)
+	if i > 0 || errors.Is(err, whatsmeow.ErrMessageTimedOut) {
+		return fmt.Errorf("%w: %w", im.ErrDeliveryUncertain, err)
+	}
+	return err
+}
+
+// ── Outbound ──
+
+// ResolveOutboundPeer implements im.OutboundResolver.
+//
+// Inbound direct messages name the peer by the user part of their phone-number
+// JID (senderPhone), so that is the conversation key. The number WhatsApp
+// returns wins over the typed one, because the person's replies carry it. The
+// lookup asks with LID addressing and whatsmeow stores the LID-to-number
+// mapping it gets back, which is what lets senderPhone turn a reply arriving
+// from the person's LID into this same number.
+func (a *Adapter) ResolveOutboundPeer(ctx context.Context, phone string, check bool) (*im.OutboundPeer, error) {
+	user := phone
+	if check {
+		found, err := a.lookupNumber(ctx, phone)
+		if err != nil {
+			return nil, err
+		}
+		user = found
+	}
+	if !a.dmAllowed(user) {
+		// parseMessage would drop the reply.
+		return nil, im.ErrOutboundPeerNotAllowed
+	}
+	return &im.OutboundPeer{UserID: user, Address: types.NewJID(user, types.DefaultUserServer).String()}, nil
+}
+
+// lookupNumber asks WhatsApp whether phone is registered and returns the user
+// part of its phone-number JID.
+func (a *Adapter) lookupNumber(ctx context.Context, phone string) (string, error) {
+	results, err := a.isOnWhatsApp(ctx, []string{"+" + phone})
+	if err != nil {
+		return "", fmt.Errorf("whatsapp number lookup: %w", err)
+	}
+	for _, r := range results {
+		if !r.IsIn {
+			continue
+		}
+		switch {
+		case r.PhoneNumber.Server == types.DefaultUserServer && r.PhoneNumber.User != "":
+			return r.PhoneNumber.User, nil
+		case r.JID.Server == types.DefaultUserServer && r.JID.User != "":
+			return r.JID.User, nil
+		default:
+			// Registered, but answered with a LID only. Keep the typed number.
+			return phone, nil
+		}
+	}
+	return "", im.ErrOutboundNotOnPlatform
 }
 
 func (a *Adapter) buildQuotedReply(segment string, incoming *im.IncomingMessage) *waE2E.Message {

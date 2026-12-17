@@ -34,6 +34,7 @@ const (
 	ChannelIM               = "im"                // Generic IM channel
 	ChannelIMManual         = "im_manual"         // Operator manual reply relayed into an IM conversation
 	ChannelIMTakeover       = "im_takeover"       // IM user message received while an operator had taken the conversation over
+	ChannelIMOutbound       = "im_outbound"       // Opening turn the bot sent first to an IM user who had never written (outreach)
 	ChannelNotion           = "notion"            // Notion
 	ChannelConfluence       = "confluence"        // Atlassian Confluence
 	ChannelYuque            = "yuque"             // Yuque (语雀)

@@ -375,6 +375,10 @@ type Service struct {
 	loopGuardOnce sync.Once
 	loopGuard     *loopGuard
 
+	// outboundLocks serializes opening messages to one person (see
+	// SendOutbound); the zero value is ready to use.
+	outboundLocks conversationLocks
+
 	// inflight tracks in-progress QA requests, keyed by userKey
 	// ("channelID:userID:chatID"). Allows /stop to abort a running request
 	// on this instance and look up (sessionID, messageID) for StreamManager.
