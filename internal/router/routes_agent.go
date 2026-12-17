@@ -331,6 +331,11 @@ func RegisterIMChannelRoutes(r *gin.RouterGroup, imHandler *handler.IMHandler, g
 		channels.PUT("/:id", g.Admin(), imHandler.UpdateIMChannel)
 		channels.DELETE("/:id", g.Admin(), imHandler.DeleteIMChannel)
 		channels.POST("/:id/toggle", g.Admin(), imHandler.ToggleIMChannel)
+		// Outreach is Admin+, like manual replies. The bot writes first to an
+		// outside person under its identity, and the lookup shows that
+		// person's conversation state.
+		channels.POST("/:id/outbound", g.Admin(), imHandler.SendIMOutbound)
+		channels.GET("/:id/peers/:user_id", g.Admin(), imHandler.GetIMPeerConversation)
 	}
 
 	// IM analytics dashboard — aggregated counters only (no message content),

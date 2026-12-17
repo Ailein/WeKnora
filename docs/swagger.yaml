@@ -18465,6 +18465,97 @@ paths:
       summary: 更新 IM 渠道
       tags:
       - IM 渠道
+  /im-channels/{id}/outbound:
+    post:
+      consumes:
+      - application/json
+      description: 通过 WhatsApp 渠道向从未来信的号码发送一条开场消息，并记为渠道智能体自己的一轮回答；对方回复后由同一对话中的智能体接续。key
+        为幂等键：同一号码同一 key 只发送一次，重复请求返回首次结果（replayed=true）。错误响应带稳定的 code 字段
+      parameters:
+      - description: 渠道 ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: phone（含国家码的数字，不带 +）、content、key，可选 check_number（默认 true）、unless_replied_after（RFC3339）、note
+        in: body
+        name: request
+        required: true
+        schema:
+          additionalProperties: true
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: session_id/message_id/jid/sent_at/replayed
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: bad_request / unsupported_platform
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: channel_not_found
+          schema:
+            additionalProperties: true
+            type: object
+        "409":
+          description: not_running / human_handling / peer_replied / in_doubt
+          schema:
+            additionalProperties: true
+            type: object
+        "422":
+          description: not_on_whatsapp / not_allowed
+          schema:
+            additionalProperties: true
+            type: object
+        "502":
+          description: send_failed
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      - ApiKeyAuth: []
+      summary: 向 IM 用户主动发送首条消息
+      tags:
+      - IM 渠道
+  /im-channels/{id}/peers/{user_id}:
+    get:
+      description: 返回指定用户（WhatsApp 为不带 + 的号码）在该渠道与渠道智能体的当前私聊对话：会话 ID、接管状态、最近消息时间与角色、未读数
+      parameters:
+      - description: 渠道 ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 对方用户 ID
+        in: path
+        name: user_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 对话状态
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: channel_not_found / no_conversation
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      - ApiKeyAuth: []
+      summary: 按对方 ID 查询 IM 对话
+      tags:
+      - IM 渠道
   /im-channels/{id}/status:
     get:
       description: 返回渠道运行时健康状态（connected/connecting/logged_out/needs_pairing/…）；长连接平台为实时状态，其余按持久化状态推断
