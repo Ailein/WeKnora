@@ -37,7 +37,7 @@ var codexThinkingLevels = api.ThinkingLevelMap{
 
 // codexCatalogSource documents the subscription models OpenAI's API catalog
 // does not list (gpt-6.2-sol, gpt-6.1-terra, …): codex-cli's bundled catalog.
-const codexCatalogSource = "https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/models-manager/models.json"
+const codexCatalogSource = "https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/models-manager/models.json"
 
 // codexFamilies are the OpenAI family rules the subscription catalog
 // carries, so a model only the live list knows (gpt-5.4, gpt-6.3, …) still
