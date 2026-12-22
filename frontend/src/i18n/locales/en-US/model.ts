@@ -354,6 +354,7 @@ export default {
         oauthTimeout: 'Timed out waiting for authorization — click the button to start again',
         oauthListenerDown: 'The backend could not listen on localhost:1455 (port in use?). After signing in, the browser will land on an unreachable localhost:1455 page — paste its full URL into the field above.',
         oauthHint: 'Opens auth.openai.com to sign in with ChatGPT; tokens are filled in automatically and rotated on expiry. If the browser is not on the same machine as WeKnora, paste the final localhost:1455 URL into the field that appears.',
+        oauthLinkHint: 'To sign in on another computer, open this link in a browser there (valid for {minutes} minutes).',
         oauthPastePlaceholder: 'Redirect to localhost:1455 unreachable? Paste the full URL from the address bar here',
         oauthPasteSubmit: 'Submit',
         refreshTokenLabel: 'Refresh Token',

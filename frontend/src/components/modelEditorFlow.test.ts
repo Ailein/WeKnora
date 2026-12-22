@@ -38,6 +38,8 @@ async function fixture(options: {
   providersByType?: Record<string, any[]>
   loadProviders?: (type?: string) => Promise<void>
   resolve?: (params: any) => Promise<any>
+  modelApi?: Record<string, (...args: any[]) => Promise<any>>
+  openWindow?: (url: string) => void
 } = {}) {
   const requests: any[] = []
   const saves: any[] = []
@@ -80,7 +82,7 @@ async function fixture(options: {
   const exports: any = {}
   runInNewContext(compiled, {
     exports, URL, setInterval, clearInterval, setTimeout, clearTimeout, JSON,
-    window: { addEventListener() {}, removeEventListener() {} },
+    window: { addEventListener() {}, removeEventListener() {}, open: options.openWindow },
     console: { error() {}, debug() {}, log() {} },
     require(name: string) {
       if (name === 'vue') return require('vue')
@@ -98,7 +100,7 @@ async function fixture(options: {
         } },
       }
       if (name === '@/stores/modelProviders') return { useModelProvidersStore: () => providersStore }
-      if (name === '@/api/model') return { getWeKnoraCloudStatus: async () => ({ has_models: true, needs_reinit: false }) }
+      if (name === '@/api/model') return { getWeKnoraCloudStatus: async () => ({ has_models: true, needs_reinit: false }), ...options.modelApi }
       if (name === '@/utils/weknoraCloudModels') return require('../utils/weknoraCloudModels.ts')
       if (name === '@/utils/docsUrl') return require('../utils/docsUrl.ts')
       if (name === '@/stores/modelProvidersState') return require('../stores/modelProvidersState.ts')
@@ -1296,5 +1298,41 @@ test('opening the model editor refreshes its catalog candidates', async () => {
     f.props.visible = true
     await nextTick()
     assert.equal(f.catalogEvents[0], 'refresh')
+  } finally { f.close() }
+})
+
+test('codex: the sign-in link stays available until the login finished on another computer is pasted back', async () => {
+  const link = 'https://auth.openai.com/oauth/authorize?response_type=code&state=attempt-1'
+  const opened: string[] = []
+  const f = await fixture({
+    openWindow: (url) => { opened.push(url) },
+    modelApi: {
+      startCodexOAuth: async () => ({ state: 'attempt-1', authorization_url: link, callback_listening: true }),
+      getCodexOAuthStatus: async () => ({ status: 'pending' }),
+      exchangeCodexOAuth: async (_state: string, input: string) => {
+        if (!input.includes('?code=')) throw new Error('no authorization code found')
+        return { status: 'complete', access_token: 'access', refresh_token: 'refresh' }
+      },
+      listCodexAvailableModels: async () => ({ models: [], source: 'static' }),
+    },
+  })
+  try {
+    f.vm.formData.provider = 'codex'
+    await f.vm.startCodexLogin()
+    assert.deepEqual(opened, [link], 'signing in on this computer still works as before')
+    assert.equal(f.vm.codexOAuthUrl, link)
+    assert.equal(f.vm.codexOAuthPolling, true)
+
+    f.vm.codexOAuthPasteInput = link
+    await f.vm.submitCodexOAuthPaste()
+    assert.deepEqual(f.toasts, ['no authorization code found'])
+    assert.equal(f.vm.codexOAuthPolling, true, 'pasting the wrong address does not end the attempt')
+    assert.equal(f.vm.codexOAuthUrl, link)
+
+    f.vm.codexOAuthPasteInput = 'http://localhost:1455/auth/callback?code=c1&state=attempt-1'
+    await f.vm.submitCodexOAuthPaste()
+    assert.equal(f.vm.codexOAuthPolling, false)
+    assert.equal(f.vm.formData.apiKey, 'access')
+    assert.equal(f.vm.formData.refreshToken, 'refresh')
   } finally { f.close() }
 })

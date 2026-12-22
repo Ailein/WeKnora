@@ -524,6 +524,7 @@ export default {
         oauthTimeout: '等待授权超时，请重新点击授权',
         oauthListenerDown: '后端未能监听 localhost:1455（端口被占用？）。完成登录后浏览器会停在打不开的 localhost:1455 页面，把地址栏完整 URL 粘贴到上方输入框即可。',
         oauthHint: '将打开 auth.openai.com 完成 ChatGPT 登录，成功后自动填入令牌并在过期时自动轮换。若浏览器与 WeKnora 不在同一台机器，登录后把跳转的 localhost:1455 地址粘贴到出现的输入框。',
+        oauthLinkHint: '要在另一台电脑登录，把这个链接复制到那台电脑的浏览器打开（{minutes} 分钟内有效）。',
         oauthPastePlaceholder: '浏览器跳转 localhost:1455 打不开？把地址栏完整 URL 粘贴到这里',
         oauthPasteSubmit: '提交',
         refreshTokenLabel: 'Refresh Token',

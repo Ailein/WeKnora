@@ -524,6 +524,7 @@ export default {
         oauthTimeout: '인증 대기 시간이 초과되었습니다. 버튼을 다시 눌러 주세요',
         oauthListenerDown: '백엔드가 localhost:1455 포트를 열지 못했습니다(포트 사용 중?). 로그인 후 브라우저가 열리지 않는 localhost:1455 페이지에 머무르면 주소창의 전체 URL을 위 입력란에 붙여넣어 주세요.',
         oauthHint: 'auth.openai.com이 열리고 ChatGPT 로그인 후 토큰이 자동 입력되며 만료 시 자동 갱신됩니다. 브라우저가 WeKnora와 다른 기기라면 마지막 localhost:1455 주소를 입력란에 붙여넣어 주세요.',
+        oauthLinkHint: '다른 컴퓨터에서 로그인하려면 이 링크를 복사해 그 컴퓨터의 브라우저에서 여세요({minutes}분간 유효).',
         oauthPastePlaceholder: 'localhost:1455로 이동이 안 되나요? 주소창의 전체 URL을 여기에 붙여넣으세요',
         oauthPasteSubmit: '제출',
         refreshTokenLabel: 'Refresh Token',

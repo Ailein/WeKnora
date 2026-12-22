@@ -354,6 +354,7 @@ export default {
         oauthTimeout: '認可の待機中にタイムアウトしました。もう一度認可ボタンをクリックしてください',
         oauthListenerDown: 'バックエンドが localhost:1455 でリッスンできませんでした（ポートが使用中の可能性があります）。ログインを完了すると、ブラウザは表示できない localhost:1455 のページで止まります。そのアドレスバーの完全なURLを上の入力欄に貼り付けてください。',
         oauthHint: 'auth.openai.com を開いてChatGPTにログインします。成功するとトークンが自動入力され、期限切れ時には自動でローテーションされます。ブラウザとWeKnoraが別のマシンにある場合は、ログイン後にリダイレクトされた localhost:1455 のURLを、表示される入力欄に貼り付けてください。',
+        oauthLinkHint: '別のコンピューターでログインする場合は、このリンクをコピーしてそのコンピューターのブラウザで開いてください（{minutes}分間有効）。',
         oauthPastePlaceholder: 'localhost:1455 へのリダイレクト後にページが開けない場合は、アドレスバーの完全なURLをここに貼り付けてください',
         oauthPasteSubmit: '送信',
         refreshTokenLabel: 'Refresh Token',

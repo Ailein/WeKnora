@@ -335,6 +335,18 @@
                 <t-icon name="error-circle-filled" /> {{ codexOAuthError }}
               </span>
             </div>
+            <!-- 授权链接：换一台电脑登录（或弹窗被拦截）时，复制到那边的浏览器打开 -->
+            <template v-if="codexOAuthPolling">
+              <p class="form-desc">
+                {{ $t('model.editor.codex.oauthLinkHint', { minutes: CODEX_OAUTH_DEADLINE_MS / 60000 }) }}
+              </p>
+              <div class="codex-oauth-paste">
+                <t-input :model-value="codexOAuthUrl" size="small" readonly />
+                <t-button size="small" variant="outline" @click="copyWithToast(codexOAuthUrl, 'common.copied')">
+                  {{ $t('common.copy') }}
+                </t-button>
+              </div>
+            </template>
             <!-- 兜底：浏览器跳到 localhost:1455 失败（异机部署 / 端口没通）时，
                  把回调页地址栏的完整 URL 粘贴进来完成交换 -->
             <div v-if="codexOAuthPolling" class="codex-oauth-paste">
@@ -1320,10 +1332,12 @@ const parseCodexAuthJson = () => {
 // 链接并监听 localhost:1455 → 弹窗完成登录 → 轮询拿到令牌自动填入。
 // 浏览器与后端异机时，用户把回调 URL 粘贴到兜底输入框完成交换。
 const CODEX_OAUTH_POLL_MS = 2000
-const CODEX_OAUTH_DEADLINE_MS = 10 * 60 * 1000
+// 与后端 flowTTL 一致：换一台电脑登录要来回传链接，提前放弃会让还有效的链接作废。
+const CODEX_OAUTH_DEADLINE_MS = 15 * 60 * 1000
 
 const codexOAuthPolling = ref(false)
 const codexOAuthFlowState = ref('')
+const codexOAuthUrl = ref('')
 const codexOAuthListening = ref<boolean | null>(null)
 const codexOAuthDone = ref<{ email?: string; plan?: string } | null>(null)
 const codexOAuthError = ref('')
@@ -1355,6 +1369,7 @@ const stopCodexOAuthPolling = () => {
 const resetCodexOAuth = () => {
   stopCodexOAuthPolling()
   codexOAuthFlowState.value = ''
+  codexOAuthUrl.value = ''
   codexOAuthListening.value = null
   codexOAuthDone.value = null
   codexOAuthError.value = ''
@@ -1410,6 +1425,7 @@ const startCodexLogin = async () => {
   try {
     const startRes = await startCodexOAuth()
     codexOAuthFlowState.value = startRes.state
+    codexOAuthUrl.value = startRes.authorization_url
     codexOAuthListening.value = startRes.callback_listening
     window.open(startRes.authorization_url, '_blank', 'width=600,height=760')
     codexOAuthPolling.value = true
@@ -1448,8 +1464,9 @@ const submitCodexOAuthPaste = async () => {
     // pending = :1455 回调已抢先处理，留给轮询接管终态。
     if (res.status !== 'pending') await applyCodexOAuthResult(res)
   } catch (e: any) {
-    stopCodexOAuthPolling()
-    codexOAuthError.value = e?.message || t('model.editor.codex.oauthFailed')
+    // 贴错内容（比如贴成了授权链接）只提示，可以重贴；真正换取失败时后端已把
+    // 流程标成 error，由轮询接管终态。
+    MessagePlugin.error(e?.message || t('model.editor.codex.oauthFailed'))
   } finally {
     codexOAuthPasteSubmitting.value = false
   }

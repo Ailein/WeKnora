@@ -524,6 +524,7 @@ export default {
         oauthTimeout: '等待授權逾時，請重新點擊授權',
         oauthListenerDown: '後端無法監聽 localhost:1455（連接埠已被佔用？）。完成登入後，瀏覽器會停在無法開啟的 localhost:1455 頁面，將網址列中的完整 URL 貼到上方輸入框即可。',
         oauthHint: '將開啟 auth.openai.com 完成 ChatGPT 登入，成功後會自動填入權杖，並在過期時自動輪換。若瀏覽器與 WeKnora 不在同一台機器上，請在登入後將重新導向的 localhost:1455 網址貼到出現的輸入框中。',
+        oauthLinkHint: '要在另一台電腦登入，請將此連結複製到那台電腦的瀏覽器開啟（{minutes} 分鐘內有效）。',
         oauthPastePlaceholder: '瀏覽器重新導向至 localhost:1455 後無法開啟？請將網址列中的完整 URL 貼到這裡',
         oauthPasteSubmit: '送出',
         refreshTokenLabel: 'Refresh Token',
