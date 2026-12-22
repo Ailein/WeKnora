@@ -25,8 +25,8 @@
 1. Docker + Docker Compose（Linux 需 Docker 20.10+，compose 里 `host.docker.internal:host-gateway` 才生效）。
 2. 本 fork 代码：`git clone git@github.com:Ailein/WeKnora.git`（或在已有部署上 `git pull`）。
 3. openclaw 的知识源目录 `~/.openclaw/workspace-togather-cs/`（setup.py 从这里读 md 文件；正式服务器上已有）。
-4. 模型（2026-11-26 本机 togather 工作区的实际配置）：
-   - **对话模型：gpt-5.6-sol**（ChatGPT Codex 订阅，2026-11-26 业主在 UI 切换），**备用模型：deepseek-flash**（DeepSeek API，`failover_model_id`，见「日常运维」）。同一套 16 组验收对话里两者准确性相当；deepseek 每条 4～8 秒，gpt 要 7～32 秒（推荐 Top 10 约 30 秒）。gpt 受订阅额度和登录过期影响，出错时自动落到 deepseek。
+4. 模型（本机 togather 工作区的实际配置，对话模型更新于 2026-12-22）：
+   - **对话模型：gpt-6.3-astra**（ChatGPT Codex 订阅，2026-12-22 业主登录并切换），**备用模型：deepseek-flash**（DeepSeek API，`failover_model_id`，见「日常运维」）。2026-12-22 用客人问题实测，两者的价格和图片都没出错；每条回复的中位数 gpt-6.3-astra 约 18 秒，deepseek-flash 约 8 秒。Plus 套餐的额度不大，一次集中测试约 50 条回复就用完了；额度用完、登录失效或出错时自动落到 deepseek。
    - **视觉模型（VLLM）：glm-5v-turbo** — 客人发的照片（投诉图、收据、海报截图）先由它转成文字描述，再交给纯文本对话模型。
    - **ASR：glm-asr-2512** — WhatsApp 语音条转写。
    - **Embedding：用第三方 API，推荐智谱 Embedding-3**（2048 维，多语种，覆盖 EN/中文/BM）。WeKnoraCloud 免费 embedding 额度撑不住 72 个文档；本地 Ollama（bge-m3）已弃用——检索要依赖宿主机 Ollama 常驻，宿主重启没拉起来时语义检索整体失效。
@@ -184,6 +184,13 @@ WeKnora 和 openclaw 都是 WhatsApp Web 协议的 companion 设备，**同一�
 - **没有截止日期的分店活动**：写进 `POLICY.md` 的 Promotions 段（例：2026-11-24 起的 Leisure Mall 开张送 S1 甜品），重跑 `setup.py`。活动结束记得删掉再重跑，否则客服会继续说活动还在。
 - **改人格/规则**：改 `integrations/togather-cs/system_prompt.md` 重跑 `setup.py`（agent 是按名字更新的，直接生效；不传 `--chat-model` 时保留当前模型）。
 - **备用模型 / 出错回复**（app 镜像需 ≥ 2026-11-26 构建）：智能体配置 `failover_model_id`（UI 智能体编辑页「模型」里的「备用模型」，仅智能推理模式）。主模型报错、被限流、卡住（120 秒无输出）且重试无效时，同一轮直接换备用模型接着答，已执行的工具调用不重做，这一轮剩下的步骤都用备用模型。限流/额度用完和卡住**不在主模型上重试、立即切换**，其他临时错误主模型先重试 1 次；主模型被删除或加载失败也直接用备用模型。备用模型也失败时，WhatsApp 客人收到 `im_error_reply`（UI「对话设置」里的「IM 出错时的回复」，原样发送；`setup.py` 首次写入中/英/马三语、带 017-9887981 的文本）；没设时发内置道歉语，语言按客人文字（汉字→中文，假名→日文，韩文、俄文同理；拉丁字母→渠道 locale）。**`setup.py` 每次会整份覆盖 agent 配置**，但会沿用当前的对话模型、备用模型和出错回复；要改用 `--failover-model <模型ID>`（`none` 清空）和 `--im-error-reply '<文本>'`。现状：主 gpt-5.6-sol（Codex 订阅），备 deepseek-flash（API Key）——两家不同服务商，订阅额度用完或登录失效时自动落到 deepseek。看日志确认切换：`docker logs WeKnora-app 2>&1 | grep 'failover model'`。2026-11-26 上线镜像 `ea525b4c0`；回滚：`docker tag weknora-app:rollback-f4861c2f9 weknora-app:fork-local && docker tag weknora-ui:rollback-f4861c2f9 weknora-ui:fork-local && docker compose up -d --no-build app frontend`（旧版不认识 `failover_model_id`/`im_error_reply`：回滚期间不切换；期间若保存过智能体，这两个字段会被丢掉，回到新版后重跑 `setup.py --failover-model <id>`）。
+- **GPT（ChatGPT 订阅）登录**：续期码只能用一次，每续一次换一张新的。所以每条 GPT 模型记录都要各自点「使用 ChatGPT 账号授权」登录，**不要用「复制」出来的记录**：两条会抢同一张码，一条续期后另一条就失效。在另一台电脑登录时，把授权按钮下面的链接拿过去打开，登录后把 `localhost:1455` 开头的网址贴回来。切到备用时客人和界面都看不出来：2026-12-09 至 12-22 登录失效期间，回答全部来自 deepseek-flash。要知道是谁在答，只看日志有没有 `continuing the turn on failover model`（`messages.model_id` 记的是配置的模型，不是实际回答的）。
+- **升级程序版本**（最近一次：2026-12-22，47af7b4ac → 8c901990e，机器人离线约 20 秒）：镜像由 GitHub Actions 打包，取镜像的命令写在本机的 `docker-compose.override.yml`，app、ui、docreader 三个要用同一次打包的。
+  1. 备份：`pg_dump -Fc`，并还原到一个临时数据库核对行数；上传文件在 `data-files` 卷，另外打包。
+  2. 演练：用备份在断网的副本里跑一遍新版。副本启动前先 `update im_channels set enabled=false`，否则两边会抢同一个 WhatsApp 登录。
+  3. 正式换：先换 `docreader-auth-init` 和 `docreader`（机器人不用停），再停 app、做最终备份、启动新 app，最后换 frontend。每步都用 `docker compose up -d --no-build --no-deps <服务>`。
+  4. 回退要连数据库一起还原，不能只换回旧镜像：迁移编号变了，新版保存渠道时还会加密凭证，旧版读不了。
+  - `docker compose --dry-run up` 会一直等 `docreader-auth-init` 结束而卡住。想知道哪些容器会重建，拿 `docker compose config --hash '*'` 和容器标签 `com.docker.compose.config-hash` 比较；app 用了 `env_file`，这样比总是显示不同，属正常。
 - **改门店数量**：`stores.json` 加条目即可（距离工具返回数量上限按门店数自动计算）；system prompt 里有 3 处门店数量和 1 处门店清单（`grep -n "16" system_prompt.md`）也要同步。
 - **防幻觉硬开关**：agent 配置里 `force_tool_first_round: true`（setup.py 已带）强制模型第一轮必须调工具才能作答，杜绝"不检索直接编菜单"。该字段需要 app 镜像 ≥ 本仓库 2026-08-25 版本——正式服务器 `git pull` 后先 `docker compose build app && docker compose up -d app` 再跑 `setup.py`，否则旧版 app 反序列化会丢掉这个字段。若换用不支持 `tool_choice:"required"` 的模型供应商，引擎会自动降级为普通行为（看日志 `retrying without it`）。
 
