@@ -24,11 +24,14 @@ stays out of shell history):
     [--im-error-reply <text>]      what WhatsApp guests get when a turn fails anyway
     [--prune]   also delete KB documents whose source section no longer exists
 
-Time-limited promotions live in <workspace>/promotions/, one file each, opened
-by a front-matter block (title, valid_from, valid_until as YYYY-MM-DD). Only the
-promotions running today (Malaysia time) are in the KB: every sync uploads those
-and deletes the other "PROMO - " documents. sync_promotions.sh runs just that
-part every night, with an API key that may only read and write the KB:
+Time-limited promotions and seasonal menus live in <workspace>/promotions/, one
+file each, opened by a front-matter block (title, valid_from, valid_until as
+YYYY-MM-DD). Only those running today (Malaysia time) are in the KB: every sync
+uploads them and deletes the other "PROMO - " documents. When the end date has
+not been announced, add "end_announced: no": valid_until then only decides when
+the document leaves the KB, and the text tells the agent to give no end date.
+sync_promotions.sh runs just that part every night, with an API key that may
+only read and write the KB:
 
     WEKNORA_API_KEY=... python3 setup.py --promotions-only [--today YYYY-MM-DD]
 
@@ -224,7 +227,9 @@ def long_date(d: date) -> str:
 
 
 def read_promotion(path: Path):
-    """Parse a promotions/*.md file into (title, valid_from, valid_until, body)."""
+    """Parse a promotions/*.md file into (title, valid_from, valid_until,
+    end_announced, body). Other front-matter keys are notes for maintainers and
+    never reach the knowledge base."""
     lines = path.read_text(encoding="utf-8").splitlines()
     if not lines or lines[0].strip() != "---":
         sys.exit(f"{path}: a promotion file starts with a --- front-matter block")
@@ -243,21 +248,25 @@ def read_promotion(path: Path):
         sys.exit(f"{path}: needs valid_from and valid_until as YYYY-MM-DD")
     if until < start:
         sys.exit(f"{path}: valid_until is before valid_from")
+    announced = meta.get("end_announced", "yes").lower()
+    if announced not in ("yes", "no"):
+        sys.exit(f"{path}: end_announced is yes or no")
     body = "\n".join(lines[end + 1:]).strip()
     if not body:
         sys.exit(f"{path}: no text after the front matter")
-    return meta.get("title") or path.stem, start, until, body
+    return meta.get("title") or path.stem, start, until, announced == "yes", body
 
 
 def collect_promotions(workspace: Path, today: date):
     """Return [(filename, content)] for the promotions running on `today`.
 
     The validity line is written from the front matter, under the document's
-    first heading, so the dates the agent reads are the dates the sync keeps."""
+    first heading, so the dates the agent reads are the dates the sync keeps. An
+    end date nobody announced stays out of the text: the agent would quote it."""
     folder = workspace / PROMO_DIR
     docs, seen = [], {}
     for path in sorted(folder.glob("*.md")) if folder.is_dir() else []:
-        title, start, until, body = read_promotion(path)
+        title, start, until, end_announced, body = read_promotion(path)
         fname = f"{PROMO_PREFIX}{safe_name(title)}.md"
         if fname in seen:
             sys.exit(f"{path}: same title as {seen[fname]}")
@@ -266,15 +275,20 @@ def collect_promotions(workspace: Path, today: date):
             state = f"ended {until}" if today > until else f"starts {start}"
             print(f"[promo] {path.name}: {state}, kept out of the knowledge base")
             continue
-        validity = (f"Valid {long_date(start)} to {long_date(until)}, both days included (Malaysia time). "
-                    "Not available before or after these dates.")
+        if end_announced:
+            validity = (f"Valid {long_date(start)} to {long_date(until)}, both days included (Malaysia time). "
+                        "Not available before or after these dates.")
+        else:
+            validity = ("Available now, for a limited time. The end date has not been announced: "
+                        "never give or guess one.")
         head, _, rest = body.partition("\n")
         if head.startswith("#"):
             content = f"{head}\n\n{validity}" + (f"\n\n{rest.strip()}" if rest.strip() else "")
         else:
             content = f"{validity}\n\n{body}"
         docs.append((fname, content + "\n"))
-        print(f"[promo] {path.name}: running until {until}")
+        print(f"[promo] {path.name}: running until {until}"
+              + ("" if end_announced else " (end date not announced to guests)"))
     return docs
 
 

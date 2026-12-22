@@ -132,6 +132,10 @@ UI → 智能体 → Togather 客服，过一遍验收用例：
 | `你叫什么名字？` | 不报任何名字，只说是 Togather Cafe 客服 |
 | 发一张海报图片 + `这个活动是哪家店？` | 经 VLM 识图后答出 Leisure Mall + 门店信息 |
 | `Leisure Mall 开张有什么优惠？` | 按 POLICY 的开张活动作答（S1 免费甜品、Like & Share、送完即止），未写明的条件引导问门店 |
+| `圣诞节套餐` / `Can I have Christmas menu`（活动期间） | 3 款的编号、内容、价格与 `PROMO - Christmas Menu…` 一致 + 宣传海报和带价格的菜单页各 1 张；问「要预订吗」「到几时」「25 号还有吗」不编造、不打包票，请客人早点联系分店 |
+| 只发一张圣诞或冬至海报、不打字（接着问 `how much ?`、`哪间分行有`） | 认出是哪份季节菜单并列出价格，只回带价格的菜单页，不把客人刚发的海报发回去；冬至甜品不说「16 家都有」 |
+| `有什么优惠活动？`，再问 `圣诞的详细给我看` | 第一句每个活动一行 + 每个活动 1 张海报（最多 3 张）；第二句只补带价格的菜单页，不重发海报 |
+| `T23 多少钱`（冬至甜品在架期间） | 反问是花生糊配芋圆 RM9.90（冬至）还是芝麻米麻薯 RM7.90（常规菜单）——两款印了同一个编号 |
 | 主模型故障（临时建一个 API Key 错误的对话模型，作请求级 `summary_model_id` 覆盖传入，不改线上智能体；测完删掉） | 备用模型接手同一轮并照常答对；日志有 `continuing the turn on failover model`。2026-11-26：营业时间/菜品/最近门店（MCP）/两轮订位共 5 轮，5 次切换、全部答对，每轮 4–14 秒；同样问题走正常主模型 0 次切换 |
 
 ### 7. 绑定 WhatsApp（先测试号）
@@ -167,9 +171,13 @@ WeKnora 和 openclaw 都是 WhatsApp Web 协议的 companion 设备，**同一�
 
 - **改门店**（新店/换址/电话）：改 `integrations/togather-distance/stores.json`（含 lat/lng），MCP 每次调用现读，**不用重启**；同时更新 openclaw workspace 的 `STORES.md` 并重导对应知识文档。
 - **改菜单/政策知识**：改 `~/.openclaw/workspace-togather-cs/*.md` 后直接重跑 `setup.py`——改动过的文档会自动删旧重传，其余跳过。源文件里删掉/改名的分类会被列为 WARNING，加 `--prune` 才会从知识库删除。
-- **限时活动**（例：12 月寿星福利）：一个活动一个文件，放 `~/.openclaw/workspace-togather-cs/promotions/*.md`，开头是 front matter：`title`、`valid_from`、`valid_until`（YYYY-MM-DD，马来西亚日期，首尾两天都算）。同步时只上传当天有效的活动，文档名 `PROMO - <title>.md`，有效期那句由脚本按 front matter 写进正文；已结束或还没开始的 `PROMO - ` 文档自动删除，不用 `--prune`。只同步活动：`python3 setup.py --promotions-only`（只要这个知识库的读写权限，不动智能体配置；`--today YYYY-MM-DD` 可模拟日期）。launchd 每天 00:05 和 06:05 跑 `sync_promotions.sh`（`install_promotions_job.sh` 安装，日志 `~/Library/Logs/weknora-togather-promotions.log`），API Key 存在登录钥匙串（服务名 `weknora-togather-promotions`），能力只勾「检索知识库」「写入知识库内容」，范围只选这个知识库。提示词 §5 让智能体按每轮收到的当天日期判断活动是否有效，补上 00:00–00:05 的空档。海报放 `integrations/togather-cs/assets/`（容器只读挂载，放进去就能取），活动文件里写 `![…](/api/v1/integration-assets/togather-cs/<文件名>)`。WeKnora 删除文档是异步的，脚本会等删除完成再退出，避免紧接着的下一次同步读到旧状态。
-  - **活动文件正文分两段**，提示词 §5 按这两个标题行事：
-    - `## Tell the guest`：主动介绍时只讲这些，即对象、奖励、门槛，最后一行是海报。
+- **限时活动和季节菜单**（例：12 月寿星福利、圣诞限定菜单、冬至汤圆）：一个活动一个文件，放 `~/.openclaw/workspace-togather-cs/promotions/*.md`，开头是 front matter：`title`、`valid_from`、`valid_until`（YYYY-MM-DD，马来西亚日期，首尾两天都算）。同步时只上传当天有效的活动，文档名 `PROMO - <title>.md`，有效期那句由脚本按 front matter 写进正文；已结束或还没开始的 `PROMO - ` 文档自动删除，不用 `--prune`。只同步活动：`python3 setup.py --promotions-only`（只要这个知识库的读写权限，不动智能体配置；`--today YYYY-MM-DD` 可模拟日期）。launchd 每天 00:05 和 06:05 跑 `sync_promotions.sh`（`install_promotions_job.sh` 安装，日志 `~/Library/Logs/weknora-togather-promotions.log`），API Key 存在登录钥匙串（服务名 `weknora-togather-promotions`），能力只勾「检索知识库」「写入知识库内容」，范围只选这个知识库。提示词 §5 让智能体按每轮收到的当天日期判断活动是否有效，补上 00:00–00:05 的空档。海报放 `integrations/togather-cs/assets/`（容器只读挂载，放进去就能取），活动文件里写 `![…](/api/v1/integration-assets/togather-cs/<文件名>)`。WeKnora 删除文档是异步的，脚本会等删除完成再退出，避免紧接着的下一次同步读到旧状态。
+  - **截止日还没公布**：front matter 加一行 `end_announced: no`。这时 `valid_until` 只决定哪天自动下架，正文写的是「结束日期未公布」，客服不会把下架日当成截止日告诉客人（会请客人问分店）。日期确定后改 `valid_until`、删掉这一行。front matter 里的其他键（如 `source`、`note`）只给维护者看，不进知识库。
+  - **下架后**：同一个客人的会话不会重置，历史里可能还有旧的活动介绍。提示词规定每次都要重新查 `PROMO` 文档，之前介绍过、现在查不到的一律说「已经结束」（2026-12-22 用临时知识库实测：同一会话、新会话都正确；客人要求重发海报也不会再发旧图）。
+  - **活动文件正文的几段**，提示词 §5 按这些标题行事：
+    - `## In short`（可选，季节菜单建议写）：中/英/马各一行。客人泛问「有什么优惠」或只说 "I would like to get more info."（广告带来的第一句话）时用。
+    - `## Tell the guest`：主动介绍时只讲这些，即对象、奖励、门槛（季节菜单则是编号、菜名、价格，中文和英/马文各列一份），最后是图片。
+    - 图片：WhatsApp 每条回复最多发 3 张（`internal/im/bot_media.go`），多出来的会变成一行文字链接。会员福利只放 1 张海报；季节菜单放 2 张——宣传海报（`promo_YYYY-MM_<名称>_poster.jpg`，没有价格）和带价格的菜单页（`promo_YYYY-MM_<名称>.jpg`，多页先上下拼成一张，宽 1600 px），并在活动文件的 `Which to send` 写明什么情况发哪张。只在提示词里写「客人刚发过就不要重发」不管用，要写在活动文件里图片旁边。
     - `## Only if the guest asks`：适用门店、堂食/外带、兑换方式、能否叠加、怎么入会，客人问到哪点才答哪点。每点必须单独一行；几点挤在同一行的话，客人只问其中一点，客服也会把整行都说出来。
   - **加下个月的活动**：复制上个月的文件，改 front matter、标题、关键词和这两段，海报放进 `assets/`。开始当天 00:05 自动上架；如果要当天立刻生效，手动跑一次 `bash sync_promotions.sh`。
   - **定时任务用的 Key**：在 WeKnora「API Keys」里名为「Togather 限时活动每晚同步 (sync_promotions.sh)」，不过期。删掉或停用它，定时同步就会失败（看日志）。
