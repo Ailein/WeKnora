@@ -40,13 +40,21 @@ func (a *manualReplyTestAdapter) SendReply(_ context.Context, incoming *Incoming
 	return nil
 }
 
-// manualReplyMessageService fakes just the CreateMessage path SendManualReply
-// uses; every other MessageService method panics via the embedded nil.
+// manualReplyMessageService fakes the CreateMessage path SendManualReply uses
+// and the recent messages the handoff reply reads for its language; every other
+// MessageService method panics via the embedded nil.
 type manualReplyMessageService struct {
 	interfaces.MessageService
 	mu      sync.Mutex
 	created []*types.Message
 	err     error
+
+	recent    []*types.Message
+	recentErr error
+}
+
+func (f *manualReplyMessageService) GetRecentMessagesBySession(context.Context, string, int) ([]*types.Message, error) {
+	return f.recent, f.recentErr
 }
 
 func (f *manualReplyMessageService) CreateMessage(_ context.Context, m *types.Message) (*types.Message, error) {

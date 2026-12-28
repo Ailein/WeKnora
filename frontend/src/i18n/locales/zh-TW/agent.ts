@@ -926,6 +926,7 @@ export default {
         fallbackThresholdHint: '機器人連續未能回答（出錯或無結果）的訊息達到此數量時觸發，0 表示關閉此觸發方式。',
         autoReply: '轉接提示語',
         autoReplyPlaceholder: '已為您轉接真人客服，請稍候，客服人員看到後會盡快回覆您。',
+        autoReplyHint: '可以每種語言寫一行，以 zh:、ms:、en:、ja:、ko: 或 ru: 開頭，只發使用者所用語言的那一行；沒有對應語言時發第一行。不加開頭則整段發給所有人。',
         timeout: '真人接管時長（分鐘）',
         timeoutHint: '觸發後機器人暫停回覆的時長，期間結束後機器人會自動恢復回覆。',
         noTakeoverHint: '此平台不支援從控制台進行真人回覆：觸發後僅傳送提示語並通知營運人員，機器人會繼續回覆。',

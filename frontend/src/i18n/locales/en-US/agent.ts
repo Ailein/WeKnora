@@ -1999,6 +1999,7 @@ export default {
         fallbackThresholdHint: 'Triggers after this many consecutive bot replies that failed to answer (error or empty result); 0 turns this trigger off.',
         autoReply: 'Handoff notice',
         autoReplyPlaceholder: 'Transferring you to a human agent — they will reply as soon as they see this.',
+        autoReplyHint: 'You can write one line per language, starting with zh:, ms:, en:, ja:, ko: or ru:. Users get only the line in their language, or the first line if theirs is missing. Without these codes, everyone gets the whole text.',
         timeout: 'Takeover window (minutes)',
         timeoutHint: 'How long the bot stays silent after a trigger; it resumes automatically once the window ends.',
         noTakeoverHint: 'This platform has no console replies: a trigger only sends the notice and notifies operators, the bot keeps answering.',

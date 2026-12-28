@@ -75,7 +75,8 @@ type HandoffConfig struct {
 	// failed to answer (error or empty result). 0 disables the trigger.
 	FallbackThreshold int `json:"fallback_threshold,omitempty"`
 	// AutoReply is sent to the user when a trigger fires; empty selects the
-	// built-in default.
+	// built-in default. Written in several languages ("zh: …", "en: …", one to
+	// a line), the user is sent theirs only: see handoff_language.go.
 	AutoReply string `json:"auto_reply,omitempty"`
 	// TimeoutMinutes bounds the automatic takeover window (bot resumes after
 	// it, like a manual takeover). 0 selects the default window — an
@@ -190,7 +191,8 @@ func matchHandoffKeyword(content string, keywords []string) string {
 	return ""
 }
 
-// handoffAutoReply resolves the user-facing reply for a fired trigger.
+// handoffAutoReply is the channel's reply for a fired trigger, in every
+// language it is written in; handoffReplyFor picks the user's.
 func handoffAutoReply(cfg HandoffConfig) string {
 	if cfg.AutoReply != "" {
 		return cfg.AutoReply
@@ -357,7 +359,7 @@ func (s *Service) triggerHandoff(
 		return
 	}
 
-	reply := handoffAutoReply(cfg)
+	reply := s.handoffReplyFor(ctx, cfg, session.ID, msg.Content)
 	if err := adapter.SendReply(ctx, msg, &ReplyMessage{Content: reply, IsFinal: true}); err != nil {
 		logger.Warnf(ctx, "[IM] Failed to send handoff auto-reply for session %s: %v", session.ID, err)
 	}

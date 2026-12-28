@@ -248,6 +248,7 @@
               <label class="form-label">{{ $t('agentEditor.im.handoff.autoReply') }}</label>
               <t-textarea v-model="formData.handoff.autoReply" :autosize="{ minRows: 2, maxRows: 4 }"
                 :placeholder="$t('agentEditor.im.handoff.autoReplyPlaceholder')" />
+              <p class="form-desc">{{ $t('agentEditor.im.handoff.autoReplyHint') }}</p>
             </div>
             <div v-if="MANUAL_REPLY_PLATFORMS.has(formData.platform)" class="form-item">
               <label class="form-label">{{ $t('agentEditor.im.handoff.timeout') }}</label>

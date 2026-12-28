@@ -926,6 +926,7 @@ export default {
         fallbackThresholdHint: '机器人连续这么多条消息未能回答（出错或无结果）时触发，0 表示关闭该触发方式。',
         autoReply: '转接提示语',
         autoReplyPlaceholder: '已为您转接人工客服，请稍候，人工客服看到后会尽快回复您。',
+        autoReplyHint: '可以每种语言写一行，以 zh:、ms:、en:、ja:、ko: 或 ru: 开头，只发用户所用语言的那一行；没有对应语言时发第一行。不加开头则整段发给所有人。',
         timeout: '人工接管时长（分钟）',
         timeoutHint: '触发后机器人静默的时长，窗口结束后机器人自动恢复应答。',
         noTakeoverHint: '当前平台不支持从控制台人工回复：触发后仅发送提示语并通知运营，机器人继续应答。',
