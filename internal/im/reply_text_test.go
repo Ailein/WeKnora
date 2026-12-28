@@ -3,6 +3,7 @@ package im
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -13,14 +14,18 @@ func TestIMReplyLanguage(t *testing.T) {
 	t.Setenv("WEKNORA_LANGUAGE", "")
 	en := context.WithValue(context.Background(), types.LanguageContextKey, "en-US")
 	tw := context.WithValue(context.Background(), types.LanguageContextKey, "zh-TW")
+	inChat := func(ctx context.Context, language string) context.Context {
+		return context.WithValue(ctx, imChatLanguageKey{}, language)
+	}
 	for _, tc := range []struct {
 		name string
 		ctx  context.Context
 		text string
 		want string
 	}{
-		{"latin text follows the channel locale", en, "Where is the nearest outlet?", "en-US"},
-		{"malay follows the channel locale", en, "Kedai paling dekat di mana?", "en-US"},
+		{"english on a chinese channel", tw, "Where is the nearest outlet?", "en-US"},
+		{"malay on an english channel", en, "Kedai anda yang paling dekat di mana?", "ms-MY"},
+		{"latin text of neither follows the channel locale", tw, "Pavilion KL?", "zh-TW"},
 		{"chinese on an english channel", en, "最近的分店在哪里", "zh-CN"},
 		{"two chinese characters are enough", en, "菜单", "zh-CN"},
 		{"chinese on a traditional chinese channel", tw, "菜單", "zh-TW"},
@@ -28,6 +33,10 @@ func TestIMReplyLanguage(t *testing.T) {
 		{"hangul", en, "가장 가까운 매장", "ko-KR"},
 		{"cyrillic", en, "Где ближайший ресторан?", "ru-RU"},
 		{"emoji only follows the channel locale", en, "👍", "en-US"},
+		{"emoji in a malay chat", inChat(en, "ms"), "👍", "ms-MY"},
+		{"nothing written in an english chat on a chinese channel", inChat(tw, "en"), "", "en-US"},
+		{"their message outranks the chat", inChat(en, "ms"), "最近的分店在哪里", "zh-CN"},
+		{"a chat that shows no language", inChat(en, ""), "👍", "en-US"},
 		{"no locale anywhere uses the default", context.Background(), "hello", "zh-CN"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -66,7 +75,7 @@ func TestIMLocalizedFailureReply(t *testing.T) {
 // Every supported locale needs its own texts, each complete; a missing entry
 // would silently answer that channel's guests in Chinese.
 func TestIMReplyTextsCoverSupportedLocales(t *testing.T) {
-	for _, locale := range []string{"zh-CN", "zh-TW", "en-US", "ko-KR", "ja-JP", "ru-RU"} {
+	for _, locale := range []string{"zh-CN", "zh-TW", "en-US", "ms-MY", "ko-KR", "ja-JP", "ru-RU"} {
 		texts, ok := imReplyTexts[locale]
 		if !ok {
 			t.Fatalf("no built-in IM texts for %s", locale)
@@ -81,6 +90,24 @@ func TestIMReplyTextsCoverSupportedLocales(t *testing.T) {
 		}
 		if strings.Count(texts.FileQuery, "%s") != 1 || strings.Count(texts.FileQuery, "%") != 1 {
 			t.Errorf("%s.FileQuery must contain exactly one %%s: %q", locale, texts.FileQuery)
+		}
+		notices, ok := imNoticeTexts[locale]
+		if !ok {
+			t.Fatalf("no IM notices for %s", locale)
+		}
+		fields := reflect.ValueOf(notices)
+		for i := range fields.NumField() {
+			name, value := fields.Type().Field(i).Name, fields.Field(i).String()
+			if strings.TrimSpace(value) == "" {
+				t.Errorf("%s.%s is empty", locale, name)
+			}
+			number := 0
+			if name == "QueuedBehind" || name == "VoiceTooLarge" {
+				number = 1
+			}
+			if strings.Count(value, "%d") != number || strings.Count(value, "%") != number {
+				t.Errorf("%s.%s must contain %%d %d time(s) and no other verb: %q", locale, name, number, value)
+			}
 		}
 	}
 }

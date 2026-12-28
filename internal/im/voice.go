@@ -30,17 +30,17 @@ var (
 )
 
 // voiceErrorReply maps a transcription failure to the reply sent to the IM
-// user. Hardcoded Chinese, consistent with the other pipeline replies.
-func voiceErrorReply(err error) string {
+// user, in the language notices are written in.
+func voiceErrorReply(err error, notices imNotices) string {
 	switch {
 	case errors.Is(err, errVoiceNotEnabled):
-		return "当前渠道暂未开启语音识别，请发送文字消息。"
+		return notices.VoiceOff
 	case errors.Is(err, errVoiceTooLarge):
-		return fmt.Sprintf("这条语音太大了（超过 %d MB），请发送较短的语音或改用文字。", maxIMVoiceBytes>>20)
+		return fmt.Sprintf(notices.VoiceTooLarge, maxIMVoiceBytes>>20)
 	case errors.Is(err, errVoiceEmpty):
-		return "没有听清这条语音的内容，请重新发送或改用文字描述。"
+		return notices.VoiceUnclear
 	default:
-		return "语音识别失败，请稍后重试或改用文字描述。"
+		return notices.VoiceFailed
 	}
 }
 

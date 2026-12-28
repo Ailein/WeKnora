@@ -310,7 +310,7 @@ func TestTakeoverSilencesUnanswerableMessage(t *testing.T) {
 		Platform: PlatformWhatsApp, UserID: cs.UserID,
 		Extra: map[string]string{"raw_msgtype": "video"},
 	}
-	if _, empty := emptyIncomingMessageReply(msg); !empty {
+	if _, empty := emptyIncomingMessageReply(msg, imNoticeTexts["zh-CN"]); !empty {
 		t.Fatal("fixture no longer represents an unanswerable message")
 	}
 	if !svc.takeoverGate(context.Background(), cs, &types.Session{ID: "session-dm"}, msg) {

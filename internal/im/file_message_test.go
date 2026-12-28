@@ -57,7 +57,7 @@ func TestFileMessageQAContent(t *testing.T) {
 		{
 			name:   "unsupported locale falls back to Chinese",
 			msg:    &IncomingMessage{FileName: "a.pdf"},
-			locale: "ms-MY",
+			locale: "fr-FR",
 			want:   "我上传了文件「a.pdf」。请确认已收到，并告知我接下来可以如何协助。",
 		},
 	}
@@ -126,7 +126,7 @@ func TestEmptyIncomingMessageReply(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gotHint, gotEmpty := emptyIncomingMessageReply(tt.msg)
+			gotHint, gotEmpty := emptyIncomingMessageReply(tt.msg, imNoticeTexts["zh-CN"])
 			if gotEmpty != tt.wantEmpty {
 				t.Fatalf("empty = %v, want %v", gotEmpty, tt.wantEmpty)
 			}
@@ -140,7 +140,7 @@ func TestEmptyIncomingMessageReply(t *testing.T) {
 func TestEmptyIncomingMessageReplyAfterFileQAContent(t *testing.T) {
 	msg := &IncomingMessage{MessageType: MessageTypeImage, FileName: "shot.png"}
 	msg.Content = fileMessageQAContent(msg, "zh-CN")
-	if hint, empty := emptyIncomingMessageReply(msg); empty {
+	if hint, empty := emptyIncomingMessageReply(msg, imNoticeTexts["zh-CN"]); empty {
 		t.Fatalf("image after fileMessageQAContent was rejected: hint=%q", hint)
 	}
 }

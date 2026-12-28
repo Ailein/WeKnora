@@ -1911,8 +1911,9 @@ func (s *Service) HandleMessage(ctx context.Context, msg *IncomingMessage, chann
 			// suspected bot: answering every over-limit message would turn the
 			// notice itself into a loop with an automated sender.
 			if s.loops().allowNotice(rateLimitNoticeKey(rateLimitKey), s.rateLimitNoticeInterval()) {
+				localeCtx := context.WithValue(ctx, types.LanguageContextKey, imChannelLocale(channel))
 				_ = adapter.SendReply(ctx, msg, &ReplyMessage{
-					Content: "您的消息发送过于频繁，请稍后再试。",
+					Content: imNoticesFor(localeCtx, msg.Content).RateLimited,
 					IsFinal: true,
 				})
 			}
@@ -1933,6 +1934,7 @@ func (s *Service) HandleMessage(ctx context.Context, msg *IncomingMessage, chann
 	// only adds a best-effort, asynchronous save; it must never replace or block
 	// the reply to this message.  With no configured knowledge base, simply skip
 	// the save rather than rejecting the message.
+	guestText := msg.Content
 	if msg.MessageType == MessageTypeFile || msg.MessageType == MessageTypeImage {
 		msg.Content = fileMessageQAContent(msg, imChannelLocale(channel))
 	}
@@ -1969,8 +1971,9 @@ func (s *Service) HandleMessage(ctx context.Context, msg *IncomingMessage, chann
 	}
 	// Unrecognised slash-word: show help hint instead of sending to QA.
 	if LooksLikeCommand(msg.Content) {
+		languageCtx := s.withIMChatLanguage(sessionCtx, channelSession.SessionID, msg.Content)
 		_ = adapter.SendReply(ctx, msg, &ReplyMessage{
-			Content: "未知指令，发送 `/help` 查看所有可用指令。",
+			Content: imNoticesFor(languageCtx, msg.Content).UnknownCommand,
 			IsFinal: true,
 		})
 		return nil
@@ -2039,6 +2042,14 @@ func (s *Service) HandleMessage(ctx context.Context, msg *IncomingMessage, chann
 		return nil
 	}
 
+	// From here on the channel may speak for itself, in the guest's language:
+	// the chat's when this message shows none. A file sent without a caption
+	// gets its stand-in words in that language too, not the channel's.
+	sessionCtx = s.withIMChatLanguage(sessionCtx, session.ID, guestText)
+	if strings.TrimSpace(guestText) == "" && strings.TrimSpace(msg.Content) != "" {
+		msg.Content = imFileQuery(imReplyLanguage(sessionCtx, ""), msg.FileName)
+	}
+
 	// Never send an empty query into rewrite/intent classification. Some IM
 	// platforms deliver unsupported rich message shapes with no normalized text;
 	// allowing those through makes the model infer an unrelated intent from an
@@ -2046,7 +2057,7 @@ func (s *Service) HandleMessage(ctx context.Context, msg *IncomingMessage, chann
 	// takeover gate on purpose: while an operator holds the conversation the bot
 	// must stay silent, so the hint below would break that promise and the
 	// message would never reach the console.
-	if hint, empty := emptyIncomingMessageReply(msg); empty {
+	if hint, empty := emptyIncomingMessageReply(msg, imNoticesFor(sessionCtx, guestText)); empty {
 		logger.Infof(sessionCtx, "[IM] Skipping QA for message without content: type=%s raw_type=%s",
 			msg.MessageType, msg.Extra["raw_msgtype"])
 		if err := adapter.SendReply(sessionCtx, msg, &ReplyMessage{
@@ -2090,7 +2101,7 @@ func (s *Service) HandleMessage(ctx context.Context, msg *IncomingMessage, chann
 		qaCancel()
 		logger.Warnf(ctx, "[IM] Queue rejected: user=%s reason=%v", msg.UserID, enqueueErr)
 		_ = adapter.SendReply(ctx, msg, &ReplyMessage{
-			Content: "当前排队人数较多，请稍后再试。",
+			Content: imNoticesFor(sessionCtx, guestText).QueueFull,
 			IsFinal: true,
 		})
 		return nil
@@ -2100,9 +2111,10 @@ func (s *Service) HandleMessage(ctx context.Context, msg *IncomingMessage, chann
 		logger.Infof(ctx, "[IM] Enqueued: user=%s pos=%d depth=%d", msg.UserID, pos, s.qaQueue.Metrics().Depth)
 		// In multi-instance mode the local queue position does not reflect global
 		// depth, so use a generic "queued" hint instead of an exact number.
-		queueMsg := fmt.Sprintf("收到，前面还有 %d 条消息在处理，请稍候 ⏳", pos)
+		notices := imNoticesFor(sessionCtx, guestText)
+		queueMsg := fmt.Sprintf(notices.QueuedBehind, pos)
 		if s.redis != nil {
-			queueMsg = "收到，当前排队中，请稍候 ⏳"
+			queueMsg = notices.Queued
 		}
 		_ = adapter.SendReply(ctx, msg, &ReplyMessage{
 			Content: queueMsg,
@@ -2115,7 +2127,9 @@ func (s *Service) HandleMessage(ctx context.Context, msg *IncomingMessage, chann
 	return nil
 }
 
-func emptyIncomingMessageReply(msg *IncomingMessage) (string, bool) {
+// emptyIncomingMessageReply tells what to answer a message that holds nothing to
+// read, out of notices.
+func emptyIncomingMessageReply(msg *IncomingMessage, notices imNotices) (string, bool) {
 	if msg == nil || strings.TrimSpace(msg.Content) != "" {
 		return "", false
 	}
@@ -2134,11 +2148,11 @@ func emptyIncomingMessageReply(msg *IncomingMessage) (string, bool) {
 	}
 	switch rawType {
 	case "audio":
-		return "未能识别这条语音中的文字内容。请改用纯文本发送，或再说一遍。", true
+		return notices.NoVoiceText, true
 	case "video":
-		return "暂不支持视频消息。请改用纯文本发送；图片或文件请单独发送。", true
+		return notices.NoVideo, true
 	default:
-		return "未能识别这条消息中的文字内容。请改用纯文本发送；图片或文件请单独发送。", true
+		return notices.NoText, true
 	}
 }
 
@@ -2184,7 +2198,7 @@ func (s *Service) executeQARequest(req *qaRequest) {
 		transcript, err := s.transcribeIMVoice(ctx, req.msg, req.adapter, req.agent)
 		if err != nil {
 			logger.Warnf(ctx, "[IM] voice transcription failed: %v", err)
-			if sendErr := req.adapter.SendReply(ctx, req.msg, &ReplyMessage{Content: voiceErrorReply(err), IsFinal: true}); sendErr != nil {
+			if sendErr := req.adapter.SendReply(ctx, req.msg, &ReplyMessage{Content: voiceErrorReply(err, imNoticesFor(ctx, req.msg.Content)), IsFinal: true}); sendErr != nil {
 				logger.Warnf(ctx, "[IM] Failed to send voice error reply: %v", sendErr)
 			}
 			return
@@ -2214,7 +2228,7 @@ func (s *Service) executeQARequest(req *qaRequest) {
 	attachments, imageURLs, downloaded, err := s.prepareIMAttachments(ctx, req.msg, req.adapter, req.agent, req.tenant)
 	if err != nil {
 		logger.Warnf(ctx, "[IM] attachment preparation failed: %v", err)
-		if sendErr := req.adapter.SendReply(ctx, req.msg, &ReplyMessage{Content: "❌ 无法读取此附件，请重试或改用文字描述。", IsFinal: true}); sendErr != nil {
+		if sendErr := req.adapter.SendReply(ctx, req.msg, &ReplyMessage{Content: imNoticesFor(ctx, req.msg.Content).BadAttachment, IsFinal: true}); sendErr != nil {
 			logger.Warnf(ctx, "[IM] Failed to send attachment error reply: %v", sendErr)
 		}
 		return

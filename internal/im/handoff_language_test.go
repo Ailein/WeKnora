@@ -35,34 +35,6 @@ func TestParseHandoffReply(t *testing.T) {
 	}
 }
 
-func TestHandoffTextLanguage(t *testing.T) {
-	for text, want := range map[string]string{
-		"Thanks for reaching out. We’re not interested in posting jobs on GoCrew. Please remove this contact from your outreach list and don’t message us again.": "en",
-		"Not interested":                  "en",
-		"no thanks":                       "en",
-		"dont msg la":                     "en",
-		"Hi 老板, please stop messaging me": "en",
-		"请不要再发了":                          "zh",
-		"请stop发信息给我":                      "zh",
-		"我们是one stop活动公司":                 "zh",
-		"Tolong berhenti":                 "ms",
-		"tak berminat":                    "ms",
-		"Jangan mesej saya lagi, please":  "ms",
-		"jgn contact sy":                  "ms",
-		"もう送らないでください":                     "ja",
-		"그만 보내세요":                         "ko",
-		"Не пишите мне":                   "ru",
-		"STOP":                            "",
-		"unsubscribe":                     "",
-		"👍":                               "",
-		"":                                "",
-	} {
-		if got := handoffTextLanguage(text); got != want {
-			t.Errorf("handoffTextLanguage(%q) = %q, want %q", text, got, want)
-		}
-	}
-}
-
 func TestHandoffReplyFor(t *testing.T) {
 	const (
 		zh = "好的，我们不会再联系您。"

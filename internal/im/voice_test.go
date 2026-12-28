@@ -188,7 +188,7 @@ func TestVoiceErrorReply(t *testing.T) {
 		{errors.New("anything else"), "语音识别失败"},
 	}
 	for _, tc := range cases {
-		if got := voiceErrorReply(tc.err); !strings.Contains(got, tc.want) {
+		if got := voiceErrorReply(tc.err, imNoticeTexts["zh-CN"]); !strings.Contains(got, tc.want) {
 			t.Errorf("voiceErrorReply(%v) = %q, want mention of %q", tc.err, got, tc.want)
 		}
 	}
@@ -198,7 +198,7 @@ func TestVoiceErrorReply(t *testing.T) {
 // HandleMessage's empty-message gate must let it through on the strength of its
 // FileKey — otherwise the user gets "未能识别这条语音" instead of an answer.
 func TestVoiceMessagePassesEmptyMessageGate(t *testing.T) {
-	if hint, empty := emptyIncomingMessageReply(voiceMsg()); empty {
+	if hint, empty := emptyIncomingMessageReply(voiceMsg(), imNoticeTexts["zh-CN"]); empty {
 		t.Fatalf("voice message rejected before transcription: hint=%q", hint)
 	}
 }

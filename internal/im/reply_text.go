@@ -64,6 +64,13 @@ var imReplyTexts = map[string]imReplyText{
 		FileQuery:   "파일 「%s」을(를) 보냈습니다. 받았는지 확인하고 어떻게 도와줄 수 있는지 알려 주세요.",
 		UnnamedFile: "이름 없는 파일",
 	},
+	"ms-MY": {
+		NoAnswer:    "Maaf, saya tidak dapat menjawab soalan ini sekarang.",
+		Failed:      "Maaf, ada masalah semasa memproses mesej anda. Sila cuba lagi sebentar nanti.",
+		Cancelled:   "Maaf, jawapan telah dibatalkan.",
+		FileQuery:   "Saya hantar fail \"%s\". Sila sahkan anda sudah menerimanya dan beritahu saya bagaimana anda boleh membantu.",
+		UnnamedFile: "fail tanpa nama",
+	},
 	"ru-RU": {
 		NoAnswer:    "Извините, сейчас я не могу ответить на этот вопрос.",
 		Failed:      "Извините, при обработке вашего сообщения произошла ошибка. Попробуйте ещё раз чуть позже.",
@@ -76,7 +83,7 @@ var imReplyTexts = map[string]imReplyText{
 // imReplyTextsIn returns the built-in texts for locale, or the Chinese ones
 // for a locale they are not written in.
 func imReplyTextsIn(locale string) imReplyText {
-	if texts, ok := imReplyTexts[types.NormalizeSupportedLocale(locale)]; ok {
+	if texts, ok := imReplyTexts[strings.TrimSpace(locale)]; ok {
 		return texts
 	}
 	return imReplyTexts[imReplyFallbackLocale]
@@ -88,14 +95,22 @@ func imReplyTextsFor(ctx context.Context, guestText string) imReplyText {
 	return imReplyTextsIn(imReplyLanguage(ctx, guestText))
 }
 
-// imReplyLanguage picks the language of a built-in reply to guestText. A guest
-// who wrote in a script that names one of the supported languages — kana for
-// Japanese, Hangul for Korean, Cyrillic for Russian, Han for Chinese — is
-// answered in it. Anything else (Latin script, digits, emoji only) gets the
-// channel locale that withIMIdentity put on ctx, or the deployment default.
+// imReplyLanguage picks the language of a built-in reply to guestText, as the
+// locale of its texts: the one the guest wrote in or, when that does not show
+// (digits, an emoji, a photo without a caption), the one the chat is held in
+// (see withIMChatLanguage). Failing both it is the channel locale that
+// withIMIdentity put on ctx, or the deployment default.
 func imReplyLanguage(ctx context.Context, guestText string) string {
 	locale := types.NormalizeSupportedLocale(types.LanguageFromContextOrDefault(ctx))
-	switch imGuestScript(guestText) {
+	language := imTextLanguage(guestText)
+	if language == "" {
+		language, _ = ctx.Value(imChatLanguageKey{}).(string)
+	}
+	switch language {
+	case "en":
+		return "en-US"
+	case "ms":
+		return "ms-MY"
 	case "ja":
 		return "ja-JP"
 	case "ko":

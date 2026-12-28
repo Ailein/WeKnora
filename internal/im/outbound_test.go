@@ -131,6 +131,10 @@ func (m *outboundMessageService) UpdateMessage(ctx context.Context, msg *types.M
 	return m.repo.UpdateMessage(ctx, msg)
 }
 
+func (m *outboundMessageService) GetRecentMessagesBySession(ctx context.Context, sessionID string, limit int) ([]*types.Message, error) {
+	return m.repo.GetRecentMessagesBySession(ctx, sessionID, limit)
+}
+
 type outboundTenantService struct{ interfaces.TenantService }
 
 func (outboundTenantService) GetTenantByID(_ context.Context, id uint64) (*types.Tenant, error) {
