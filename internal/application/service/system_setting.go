@@ -327,7 +327,7 @@ var registry = map[string]settingSpec{
 	},
 	// docparse.max_concurrency caps concurrent parses per heavyweight engine
 	// that the Go app calls directly (mineru / mineru_cloud / weknoracloud /
-	// paddleocr_vl / paddleocr_vl_cloud). Those readers bypass the Python
+	// paddleocr_vl / paddleocr_vl_cloud / deepseek_ocr). Those readers bypass the Python
 	// docreader, so DOCREADER_*_MAX_WORKERS cannot bound them; without this
 	// cap a batch import saturates the backend and the parses fail. Keyed per
 	// engine and endpoint, shared across replicas. A runtime bridge
@@ -340,7 +340,7 @@ var registry = map[string]settingSpec{
 		Default:  int64(docparser.DefaultParseMaxConcurrency),
 		Category: "worker",
 		Description: "走 Go 侧直连的重型解析引擎（mineru / mineru_cloud / weknoracloud / paddleocr_vl / " +
-			"paddleocr_vl_cloud）的默认并发上限，按引擎及服务端点分别计数、全副本共享。" +
+			"paddleocr_vl_cloud / deepseek_ocr）的默认并发上限，按引擎及服务端点分别计数、全副本共享。" +
 			"这些引擎不经过本地 Python DocReader，因此不受 DOCREADER_*_MAX_WORKERS 约束；" +
 			"设置过高会在批量导入时打满外部解析服务。" +
 			"每次调用实时读取，修改后立即生效、无需重启。0 或负数表示关闭限制。",

@@ -185,6 +185,10 @@ func MergeParserEngineConfigForUpdate(incoming, existing *ParserEngineConfig) *P
 	}
 	out.MinerUServerAPIKey = PreserveIfRedacted(out.MinerUServerAPIKey, prev.MinerUServerAPIKey)
 	out.PaddleOCRVLCloudToken = PreserveIfRedacted(out.PaddleOCRVLCloudToken, prev.PaddleOCRVLCloudToken)
+	// The DeepSeek OCR key goes to a configurable base URL too.
+	if endpoint(out.DeepSeekOCRBaseURL) != endpoint(prev.DeepSeekOCRBaseURL) {
+		prev.DeepSeekOCRAPIKey = ""
+	}
 	out.DeepSeekOCRAPIKey = PreserveIfRedacted(out.DeepSeekOCRAPIKey, prev.DeepSeekOCRAPIKey)
 	// Chat attachment parser rules are configured per agent; preserve any legacy
 	// tenant-level rules when the settings UI omits this field on engine updates.

@@ -55,6 +55,7 @@ var gatedParseEngines = map[string]bool{
 	WeKnoraCloudEngineName:     true,
 	PaddleOCRVLEngineName:      true,
 	PaddleOCRVLCloudEngineName: true,
+	DeepSeekOCREngineName:      true,
 }
 
 // parseMaxConcurrency holds the live per-engine limit. It is read on every
@@ -95,6 +96,8 @@ func gateParseReader(engine string, r interfaces.DocReader) interfaces.DocReader
 	case *PaddleOCRVLReader:
 		endpoint = reader.endpoint
 	case *PaddleOCRVLCloudReader:
+		endpoint = reader.baseURL
+	case *DeepSeekOCRReader:
 		endpoint = reader.baseURL
 	}
 	if endpoint != "" {

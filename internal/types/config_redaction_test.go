@@ -183,6 +183,19 @@ func TestParserEngineConfig_DeepSeekOCRKeyIsMaskedAndPreserved(t *testing.T) {
 	require.NotNil(t, merged)
 	assert.Equal(t, "deepseek-secret", merged.DeepSeekOCRAPIKey)
 	assert.Equal(t, "rich_layout_recognition", merged.DeepSeekOCRPurpose)
+
+	// A stored key never follows the base URL to another server.
+	for _, key := range []string{RedactedSecretPlaceholder, ""} {
+		moved := MergeParserEngineConfigForUpdate(&ParserEngineConfig{
+			DeepSeekOCRBaseURL: "https://other.example", DeepSeekOCRAPIKey: key,
+		}, stored)
+		assert.Empty(t, moved.DeepSeekOCRAPIKey)
+	}
+	replaced := MergeParserEngineConfigForUpdate(&ParserEngineConfig{
+		DeepSeekOCRBaseURL: "https://other.example", DeepSeekOCRAPIKey: "replacement",
+	}, stored)
+	assert.Equal(t, "replacement", replaced.DeepSeekOCRAPIKey)
+	assert.Equal(t, "deepseek-secret", stored.DeepSeekOCRAPIKey)
 }
 
 func TestMergeParserEngineConfigBindsServerKeyToEndpoint(t *testing.T) {

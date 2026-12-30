@@ -544,6 +544,12 @@ function mineruEndpoint(value?: string) {
   return (value || '').trim().replace(/\/+$/, '')
 }
 
+// The DeepSeek OCR key belongs to its base URL in the same way.
+watch(() => mineruEndpoint(config.value.deepseek_ocr_base_url), endpoint => {
+  config.value.deepseek_ocr_api_key = endpoint === mineruEndpoint(savedConfig.deepseek_ocr_base_url)
+    ? savedConfig.deepseek_ocr_api_key : ''
+}, { flush: 'sync' })
+
 watch(() => mineruEndpoint(config.value.mineru_endpoint), endpoint => {
   config.value.mineru_server_api_key = endpoint === mineruEndpoint(savedConfig.mineru_endpoint)
     ? savedConfig.mineru_server_api_key : ''
@@ -719,6 +725,9 @@ function buildConfigPayload(): ParserEngineConfig {
     paddleocr_vl_cloud_model: config.value.paddleocr_vl_cloud_model?.trim() ?? '',
     paddleocr_vl_cloud_use_seal_recognition: config.value.paddleocr_vl_cloud_use_seal_recognition,
     paddleocr_vl_cloud_use_chart_recognition: config.value.paddleocr_vl_cloud_use_chart_recognition,
+    deepseek_ocr_api_key: config.value.deepseek_ocr_api_key?.trim() ?? '',
+    deepseek_ocr_base_url: config.value.deepseek_ocr_base_url?.trim() ?? '',
+    deepseek_ocr_purpose: config.value.deepseek_ocr_purpose ?? '',
   }
 }
 

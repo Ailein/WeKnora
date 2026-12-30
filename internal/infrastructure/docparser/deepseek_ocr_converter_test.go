@@ -221,6 +221,8 @@ func TestDeepSeekOCREngineIsRegistered(t *testing.T) {
 	reader, err := NewReader(context.Background(), DeepSeekOCREngineName, "docx", false,
 		ReaderDeps{Overrides: map[string]string{"deepseek_ocr_api_key": "key"}})
 	require.NoError(t, err)
+	reader, release := AcquireParseSlot(context.Background(), reader)
+	release()
 	_, ok := reader.(*DeepSeekOCRReader)
 	assert.True(t, ok, "reader = %T", reader)
 
@@ -240,4 +242,27 @@ func TestDeepSeekOCREngineIsRegistered(t *testing.T) {
 		assert.Contains(t, without.FileTypes, fileType)
 	}
 	assert.True(t, find(map[string]string{"deepseek_ocr_api_key": "key"}).Available)
+}
+
+// DeepSeek OCR is called straight from Go, so a batch import must not send
+// every document at once. One base URL shares one budget.
+func TestDeepSeekOCRIsGatedPerBaseURL(t *testing.T) {
+	withLocalGovernor(t)
+	gate := func(base string) *gatedParseReader {
+		t.Helper()
+		reader, err := NewReader(t.Context(), DeepSeekOCREngineName, "pdf", false,
+			ReaderDeps{Overrides: map[string]string{"deepseek_ocr_base_url": base}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		gated, ok := reader.(*gatedParseReader)
+		if !ok {
+			t.Fatalf("NewReader(%s) = %T, want *gatedParseReader", DeepSeekOCREngineName, reader)
+		}
+		return gated
+	}
+	byDefault, spelledOut := gate(""), gate("https://api.deepseek.com/v1")
+	if other := gate("https://ocr.example.test"); byDefault.key != spelledOut.key || byDefault.key == other.key {
+		t.Fatalf("keys: default %q, spelled out %q, other %q", byDefault.key, spelledOut.key, other.key)
+	}
 }
