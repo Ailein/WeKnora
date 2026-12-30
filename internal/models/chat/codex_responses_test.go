@@ -292,6 +292,9 @@ func TestCodexStreamFailureEvent(t *testing.T) {
 	if last.ResponseType != types.ResponseTypeError || !strings.Contains(last.Content, "boom") {
 		t.Errorf("last frame = %+v, want error containing boom", last)
 	}
+	if last.StreamCause == nil {
+		t.Error("a failed response must carry its cause for workspace model routes")
+	}
 }
 
 // TestCodexAggregateChatFromState verifies the shared state machine used by
@@ -448,7 +451,8 @@ func TestCodexStreamReadErrorCarriesPartialState(t *testing.T) {
 		`{"type":"response.output_item.added","item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"search_kb"}}`,
 		`{"type":"response.function_call_arguments.delta","item_id":"fc_1","delta":"{\"q\":"}`,
 	)
-	body := io.MultiReader(strings.NewReader(sse), failingReader{err: errors.New("connection reset by peer")})
+	broken := errors.New("connection reset by peer")
+	body := io.MultiReader(strings.NewReader(sse), failingReader{err: broken})
 	ch := make(chan types.StreamResponse, 64)
 	go func() {
 		defer close(ch)
@@ -463,6 +467,10 @@ func TestCodexStreamReadErrorCarriesPartialState(t *testing.T) {
 	}
 	if last.FinishReason != types.FinishReasonIncomplete {
 		t.Errorf("finish_reason = %q, want %q", last.FinishReason, types.FinishReasonIncomplete)
+	}
+	// Workspace model routes pick a backup by the typed cause, not by the text.
+	if !errors.Is(last.StreamCause, broken) {
+		t.Errorf("stream cause = %v, want the read error", last.StreamCause)
 	}
 	if len(last.ToolCalls) != 1 || last.ToolCalls[0].Function.Name != "search_kb" || last.ToolCalls[0].ID != "call_1" {
 		t.Errorf("tool calls = %+v, want the partially assembled search_kb call", last.ToolCalls)

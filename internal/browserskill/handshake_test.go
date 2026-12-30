@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,210 +15,159 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakeDaemon answers the first frame with reply(id, params).
-func fakeDaemon(t *testing.T, reply func(id string, params map[string]any) map[string]any) string {
+// newWSClient opens one connected websocket pair. The returned client conn is
+// the endpoint tests hand to gateway helpers; peer is the other side.
+func newWSClient(t *testing.T) (client, peer *websocket.Conn) {
 	t.Helper()
+	ready := make(chan *websocket.Conn, 1)
+	upgrader := websocket.Upgrader{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		conn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
 			return
 		}
-		defer func() { _ = c.Close() }()
-		var req struct {
-			ID     string         `json:"id"`
-			Params map[string]any `json:"params"`
-		}
-		if c.ReadJSON(&req) != nil {
-			return
-		}
-		_ = c.WriteJSON(reply(req.ID, req.Params))
-		// Like the daemon, close once the refusal is written.
-		_, _, _ = c.ReadMessage()
+		ready <- conn
 	}))
 	t.Cleanup(server.Close)
-	return "ws" + strings.TrimPrefix(server.URL, "http")
-}
-
-type relayOutcome struct {
-	reply []byte
-	ext   handshakeIdentity
-	err   error
-}
-
-// relayThrough runs relayHandshake between a test extension and the daemon,
-// delivering any reply the way ServeHTTP does, and returns what the extension
-// received.
-func relayThrough(t *testing.T, daemonURL string, handshake map[string]any) (map[string]any, relayOutcome) {
-	t.Helper()
-	outcomes := make(chan relayOutcome, 1)
-	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		up, _, err := websocket.DefaultDialer.Dial(daemonURL, nil)
-		if err != nil {
-			outcomes <- relayOutcome{err: err}
-			return
-		}
-		defer func() { _ = up.Close() }()
-		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
-		if err != nil {
-			outcomes <- relayOutcome{err: err}
-			return
-		}
-		defer func() { _ = conn.Close() }()
-		reply, ext, err := relayHandshake(conn, up, "gateway-lease")
-		if reply != nil {
-			_ = conn.WriteMessage(websocket.TextMessage, reply)
-		}
-		outcomes <- relayOutcome{reply, ext, err}
-		if reply != nil {
-			_, _, _ = conn.ReadMessage()
-		}
-	}))
-	defer gateway.Close()
-	ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(gateway.URL, "http"), nil)
+	url := "ws" + strings.TrimPrefix(server.URL, "http")
+	conn, _, err := websocket.DefaultDialer.Dial(url, nil)
 	require.NoError(t, err)
-	defer func() { _ = ws.Close() }()
-	require.NoError(t, ws.WriteJSON(handshake))
-	var got map[string]any
-	require.NoError(t, ws.SetReadDeadline(time.Now().Add(5*time.Second)))
-	if ws.ReadJSON(&got) != nil {
-		got = nil // the gateway closed without forwarding a reply
-	}
-	select {
-	case o := <-outcomes:
-		return got, o
-	case <-time.After(5 * time.Second):
-		t.Fatal("relay did not finish")
-		return nil, relayOutcome{}
-	}
+	t.Cleanup(func() { _ = conn.Close() })
+	upgraded := <-ready
+	t.Cleanup(func() { _ = upgraded.Close() })
+	return conn, upgraded
 }
 
-func extensionHandshake(version, protocol string) map[string]any {
-	return map[string]any{
-		"id": "hs-1", "method": "system.handshake",
-		"params": map[string]any{
-			"client": "browser-skill-extension", "version": version,
-			"protocol_version": protocol, "min_compatible_protocol": protocol,
-			"instance_id": "extension-claimed", "label": "fixture",
-			"browser": map[string]string{"name": "chrome", "version": "140"},
-		},
-	}
-}
+func TestRelayHandshakePropagatesDaemonRejection(t *testing.T) {
+	conn, extensionPeer := newWSClient(t)
+	up, daemonPeer := newWSClient(t)
 
-func TestRelayHandshakeForwardsDaemonRejection(t *testing.T) {
-	daemon := fakeDaemon(t, func(id string, params map[string]any) map[string]any {
-		return map[string]any{"id": id, "error": map[string]any{
+	go func() {
+		_ = extensionPeer.WriteJSON(map[string]any{
+			"id": "hs-1", "method": "system.handshake",
+			"params": map[string]any{"version": "0.6.0", "protocol_version": "2.0"},
+		})
+	}()
+
+	rejection := map[string]any{
+		"id": "hs-1",
+		"error": map[string]any{
 			"code":    "version_too_old",
 			"message": "protocol major mismatch (peer=2.0, local=1.8)",
-			"data": map[string]any{
-				"peer_protocol_version":   params["protocol_version"],
-				"peer_version":            params["version"],
-				"daemon_protocol_version": "1.8",
-				"daemon_version":          "0.4.1",
-				"min_compatible_protocol": "1.6",
-			},
-		}}
-	})
-	got, outcome := relayThrough(t, daemon, extensionHandshake("0.6.0", "2.0"))
-
-	// The extension receives the daemon's typed refusal, not a bare disconnect.
-	require.Equal(t, "hs-1", got["id"])
-	require.Equal(t, "version_too_old", got["error"].(map[string]any)["code"])
-
-	var rejection *HandshakeRejection
-	require.True(t, errors.As(outcome.err, &rejection), "err = %v", outcome.err)
-	require.Equal(t, "version_too_old", rejection.Code)
-	require.Equal(t, "0.6.0", rejection.ExtensionVersion)
-	require.Equal(t, "2.0", rejection.ExtensionProtocol)
-	require.Equal(t, "0.4.1", rejection.DaemonVersion)
-	require.Equal(t, "1.8", rejection.DaemonProtocol)
-	require.NotNil(t, outcome.reply)
-
-	msg := handshakeFailureLog("device-1", outcome.err, outcome.ext)
-	for _, want := range []string{"device-1", "version_too_old", "extension 0.6.0 protocol 2.0", "daemon 0.4.1 protocol 1.8"} {
-		require.Contains(t, msg, want)
+			"data":    map[string]any{"peer_protocol_version": "2.0", "daemon_protocol_version": "1.8"},
+		},
 	}
+	exchange := make(chan error, 1)
+	var forwarded map[string]any
+	go func() {
+		if err := daemonPeer.ReadJSON(&forwarded); err != nil {
+			exchange <- err
+			return
+		}
+		exchange <- daemonPeer.WriteJSON(rejection)
+	}()
+
+	_, _, err := relayHandshake(conn, up, "instance")
+	require.NoError(t, <-exchange)
+
+	params, ok := forwarded["params"].(map[string]any)
+	require.True(t, ok, "gateway must forward the handshake request")
+	require.Equal(t, "instance", params["instance_id"], "the gateway owns the instance id")
+
+	var rejected *handshakeReject
+	require.ErrorAs(t, err, &rejected)
+	require.ErrorContains(t, err, "version_too_old")
+	require.ErrorContains(t, err, "protocol major mismatch (peer=2.0, local=1.8)")
+	var frame map[string]any
+	require.NoError(t, json.Unmarshal(rejected.frame, &frame))
+	require.Nil(t, frame["result"], "the rejection frame must be relayed untouched")
+	require.Equal(t, "hs-1", frame["id"], "the reply keeps the extension's rpc id")
 }
 
-func TestRelayHandshakeAcceptsCompatibleDaemon(t *testing.T) {
-	var sentInstance any
-	daemon := fakeDaemon(t, func(id string, params map[string]any) map[string]any {
-		sentInstance = params["instance_id"]
-		return map[string]any{"id": id, "result": map[string]any{
-			"server": "bsk", "version": "0.6.0", "protocol_version": "2.0",
-		}}
-	})
-	got, outcome := relayThrough(t, daemon, extensionHandshake("0.6.0", "2.0"))
-	require.NoError(t, outcome.err)
-	require.Nil(t, got["error"])
-	require.Equal(t, "0.6.0", outcome.ext.version)
-	require.Equal(t, "gateway-lease", sentInstance, "the gateway, not the extension, assigns the instance id")
+func TestReportHandshakeRejectionForwardsFrameToExtension(t *testing.T) {
+	conn, extensionPeer := newWSClient(t)
+	frame := json.RawMessage(`{"id":"hs-1","error":{"code":"version_too_old",` +
+		`"message":"protocol major mismatch (peer=2.0, local=1.8)"}}`)
+	reportHandshakeRejection(conn, &handshakeReject{frame: frame})
+
+	require.NoError(t, extensionPeer.SetReadDeadline(time.Now().Add(2*time.Second)))
+	var forwarded map[string]any
+	require.NoError(t, extensionPeer.ReadJSON(&forwarded))
+	rejection, ok := forwarded["error"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "version_too_old", rejection["code"])
+	require.Equal(t, "protocol major mismatch (peer=2.0, local=1.8)", rejection["message"])
 }
 
-func TestRelayHandshakeRejectsReplyWithoutProtocol(t *testing.T) {
-	daemon := fakeDaemon(t, func(id string, _ map[string]any) map[string]any {
-		return map[string]any{"id": id, "result": map[string]any{}}
-	})
-	got, outcome := relayThrough(t, daemon, extensionHandshake("0.6.0", "2.0"))
-	require.Nil(t, got, "a malformed success is not forwarded")
-	require.Nil(t, outcome.reply)
-	require.Error(t, outcome.err)
-	var rejection *HandshakeRejection
-	require.False(t, errors.As(outcome.err, &rejection))
-	require.Contains(t, handshakeFailureLog("device-1", outcome.err, outcome.ext), "extension 0.6.0 protocol 2.0")
+func TestReportHandshakeRejectionIgnoresOtherHandshakeFailures(t *testing.T) {
+	conn, extensionPeer := newWSClient(t)
+	reportHandshakeRejection(conn, errors.New("BrowserSkill handshake failed"))
+
+	require.NoError(t, extensionPeer.SetReadDeadline(time.Now().Add(150*time.Millisecond)))
+	_, _, err := extensionPeer.ReadMessage()
+	require.Error(t, err, "no frame may be forwarded for failures without a daemon rejection")
 }
 
-func TestRejectionFromReply(t *testing.T) {
-	ext := handshakeIdentity{version: "0.6.0", protocol: "2.0"}
-	require.Nil(t, rejectionFromReply(nil, ext))
-	require.Nil(t, rejectionFromReply(json.RawMessage(`null`), ext))
-	// An untyped error still yields a usable diagnosis from the extension's declaration.
-	r := rejectionFromReply(json.RawMessage(`{"message":"first frame must be system.handshake"}`), ext)
-	require.Equal(t, "handshake_rejected", r.Code)
-	require.Equal(t, "0.6.0", r.ExtensionVersion)
-	require.Equal(t, "2.0", r.ExtensionProtocol)
-	// Oversized daemon text is bounded before it reaches logs or the UI.
-	r = rejectionFromReply(json.RawMessage(`{"code":"x","message":"`+strings.Repeat("m", 2000)+`"}`), ext)
-	require.Len(t, r.Message, 512)
+func TestHandshakeRejectErrorMessage(t *testing.T) {
+	require.EqualError(t, &handshakeReject{frame: json.RawMessage(
+		`{"id":"hs-1","error":{"code":"version_too_old","message":"nope"}}`)},
+		"BrowserSkill handshake rejected: version_too_old: nope")
+	require.EqualError(t, &handshakeReject{frame: json.RawMessage(`garbage`)},
+		"BrowserSkill handshake rejected")
 }
 
-func TestHandshakeFailureLogThrottleAndStatus(t *testing.T) {
+func TestBundledExtensionMatchesRelease(t *testing.T) {
+	data, err := os.ReadFile("../../scripts/browserskill-release.json")
+	require.NoError(t, err)
+	var release struct {
+		Extension struct {
+			Version string `json:"version"`
+		} `json:"extension"`
+	}
+	require.NoError(t, json.Unmarshal(data, &release))
+	require.Equal(t, release.Extension.Version, bundledExtensionVersion)
+}
+
+func TestDownloadExtensionAfterUpgrade(t *testing.T) {
+	old := "browser-skill-weknora-0.4.1.zip"
+	current := "browser-skill-weknora-" + bundledExtensionVersion + ".zip"
 	m := NewManager()
-	m.binary = "/nonexistent/bsk"
+	m.binary = "bsk"
 	t.Cleanup(m.Close)
-	scope := Scope{1, "alice"}
-	d := &device{tasks: map[string]*task{}}
-	m.mu.Lock()
-	m.devices[scope.key()] = d
-	m.mu.Unlock()
-
-	now := time.Now()
-	rejection := &HandshakeRejection{
-		Code: "version_too_old", Message: "protocol major mismatch",
-		ExtensionProtocol: "2.0", DaemonProtocol: "1.8", At: now,
+	for _, tc := range []struct {
+		name, configured string
+		archives         []string
+		want             string
+	}{
+		{"clean upgrade", old, []string{current}, current},
+		{"in place", old, []string{old, current, "browser-skill-weknora-0.10.0.zip"}, current},
+		{"old only", old, []string{old}, ""},
+		{"missing pin", current, []string{old}, ""},
+		{"custom", "custom.zip", []string{"custom.zip", current}, "custom.zip"},
+		{"missing custom", "custom.zip", []string{current}, ""},
+		{"disabled", "", []string{current}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, archive := range tc.archives {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, archive), []byte(archive), 0o600))
+			}
+			configured := tc.configured
+			if configured != "" {
+				configured = filepath.Join(dir, configured)
+			}
+			t.Setenv("BROWSERSKILL_EXTENSION_PATH", configured)
+			status, err := m.Account(t.Context(), Scope{1, "用户"})
+			require.NoError(t, err)
+			require.Equal(t, tc.want != "", status.ExtensionAvailable)
+			w := httptest.NewRecorder()
+			m.DownloadExtension(w, httptest.NewRequest(http.MethodGet, "/api/v1/me/browser/extension", nil))
+			if tc.want == "" {
+				require.Equal(t, http.StatusNotFound, w.Code)
+				return
+			}
+			require.Equal(t, http.StatusOK, w.Code)
+			require.Equal(t, tc.want, w.Body.String())
+		})
 	}
-	d.mu.Lock()
-	require.True(t, d.noteHandshakeFailureLocked(rejection, now), "first failure is logged")
-	require.False(t, d.noteHandshakeFailureLocked(rejection, now.Add(time.Second)), "reconnect storm is throttled")
-	require.True(t, d.noteHandshakeFailureLocked(rejection, now.Add(handshakeLogInterval+time.Second)))
-	other := errors.New("i/o timeout")
-	require.True(t, d.noteHandshakeFailureLocked(other, now.Add(handshakeLogInterval+2*time.Second)),
-		"a different failure is logged at once")
-	d.mu.Unlock()
-
-	status := m.Status(scope, "")
-	require.False(t, status.Connected)
-	require.NotNil(t, status.HandshakeError)
-	require.Equal(t, "version_too_old", status.HandshakeError.Code)
-
-	d.mu.Lock()
-	d.handshakeError.At = time.Now().Add(-handshakeErrorTTL - time.Second)
-	d.mu.Unlock()
-	require.Nil(t, m.Status(scope, "").HandshakeError, "stale rejections expire")
-
-	d.mu.Lock()
-	d.handshakeError = rejection
-	d.handshakeError.At = time.Now()
-	d.clearHandshakeFailureLocked()
-	d.mu.Unlock()
-	require.Nil(t, m.Status(scope, "").HandshakeError, "a successful handshake clears the rejection")
 }

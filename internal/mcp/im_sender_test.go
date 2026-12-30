@@ -126,7 +126,7 @@ func TestIMSenderReachesToolCalls(t *testing.T) {
 
 			caller, stop := context.WithTimeout(tc.caller, 3*time.Second)
 			defer stop()
-			call, err := c.CallTool(caller, "publish", map[string]interface{}{})
+			call, err := c.CallTool(caller, "publish", map[string]interface{}{}, nil)
 			require.NoError(t, err)
 			require.False(t, call.IsError)
 

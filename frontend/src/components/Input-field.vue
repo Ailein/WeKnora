@@ -2998,11 +2998,6 @@ defineExpose({
     query.value = text;
     nextTick(() => createSession(text, 'after', options));
   },
-  // 发送失败时把草稿放回输入框，避免操作者输入的内容丢失。
-  restoreDraft(text: string) {
-    if (!text) return;
-    query.value = text;
-  },
   /**
    * Puts text in the composer WITHOUT sending it. Session fork uses this so
    * the user lands on the branch with the original question ready to edit —
@@ -3010,6 +3005,14 @@ defineExpose({
    */
   prefill(text: string) {
     query.value = text;
+  },
+  restoreDraft(text: string, imageFiles: File[] = [], attachmentFiles: AttachmentFile[] = []) {
+    // The user can start another draft while the first upload is in flight.
+    if (query.value || isComposing.value || uploadedImages.value.length || uploadedAttachments.value.length) return;
+    query.value = text;
+    uploadedImages.value = imageFiles.map(file => ({ file, preview: URL.createObjectURL(file) }));
+    attachmentUploadRef.value?.restore(attachmentFiles);
+    void focusInput();
   }
 });
 

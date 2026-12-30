@@ -933,6 +933,7 @@ func (c *CodexChat) processCodexStream(ctx context.Context, body io.Reader, stre
 					err, len(state.toolByItem))
 				streamChan <- types.StreamResponse{
 					ResponseType: types.ResponseTypeError,
+					StreamCause:  err,
 					Content:      err.Error(),
 					Done:         true,
 					ToolCalls:    state.orderedToolCalls(),
@@ -962,6 +963,7 @@ func (c *CodexChat) processCodexStream(ctx context.Context, body io.Reader, stre
 		if state.err != nil {
 			streamChan <- types.StreamResponse{
 				ResponseType: types.ResponseTypeError,
+				StreamCause:  state.err,
 				Content:      state.err.Error(),
 				Done:         true,
 			}

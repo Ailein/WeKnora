@@ -22,6 +22,7 @@ import (
 
 // streamLLMResult holds accumulated output from a streaming LLM call.
 type streamLLMResult struct {
+	ReplayModelKey   string
 	Content          string
 	ReasoningContent string // accumulated reasoning content, kept separate from answer
 	// ReasoningSignature / ReasoningMetadata arrive on the closing chunk's
@@ -85,6 +86,7 @@ func (e *AgentEngine) streamLLMToEventBus(
 	firstChunkTime := time.Time{}
 	answerGuard := &agenttools.ProtocolAnswerGuard{}
 	var protocolErr error
+	var noReplay bool
 	answerDecoder := e.modelContext.StreamDecoder()
 	thinkingDecoder := e.modelContext.StreamDecoder()
 
@@ -108,6 +110,10 @@ streamLoop:
 			firstChunkTime = time.Now()
 		}
 		responseTypeCounts[string(chunk.ResponseType)]++
+		noReplay = noReplay || chunk.NoReplay
+		if chunk.ReplayModelKey != "" {
+			result.ReplayModelKey = chunk.ReplayModelKey
+		}
 
 		// Capture error messages from the stream (e.g., "context deadline exceeded")
 		// but do NOT append them to result.Content — they would leak to the user
@@ -257,6 +263,9 @@ streamLoop:
 	// preamble stand in as the final answer while a 30 KB write_sandbox_file
 	// call was silently dropped.
 	if result.StreamError != "" {
+		if noReplay {
+			return result, fmt.Errorf("%w: %s", errRoutedStream, result.StreamError)
+		}
 		return result, fmt.Errorf("LLM stream error: %s", result.StreamError)
 	}
 
@@ -332,6 +341,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 	opts := &chat.ChatOptions{
 		RuntimeNotice:       runtimeNotice,
 		Temperature:         e.config.Temperature,
+		TemperatureSet:      true,
 		MaxCompletionTokens: budget,
 		Tools:               tools,
 		Thinking:            e.config.Thinking,
@@ -578,6 +588,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 	resp := &types.ChatResponse{
 		Content:            fullContent,
 		ReasoningContent:   llmResult.ReasoningContent + inlineReasoning,
+		ReplayModelKey:     llmResult.ReplayModelKey,
 		ReasoningSignature: llmResult.ReasoningSignature,
 		ReasoningMetadata:  llmResult.ReasoningMetadata,
 		ToolCalls:          llmResult.ToolCalls,
@@ -699,8 +710,9 @@ func (e *AgentEngine) callLLMWithRetry(
 	// error on the round that sent it), drop the forcing for this request and
 	// retry once so unsupported providers degrade to normal behavior. Overflow
 	// errors are excluded: the compaction retry above owns them, and dropping
-	// the forcing would not change the request size.
-	if err != nil && !isTransientError(err) && !compaction.IsOverflowError(err) &&
+	// the forcing would not change the request size. So is a finished model
+	// route, which already spent the workspace's own backups on this request.
+	if err != nil && !isTransientError(err) && !compaction.IsOverflowError(err) && !errors.Is(err, errRoutedStream) &&
 		e.config.ForceToolFirstRound && iteration == 0 && !e.forcedToolChoiceOff {
 		e.forcedToolChoiceOff = true
 		logger.Warnf(ctx, "[Agent][Round-%d] LLM call failed with forced tool_choice, retrying without it: %v",

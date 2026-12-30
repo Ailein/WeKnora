@@ -110,6 +110,41 @@ func TestNoFailoverForAStoppedTurn(t *testing.T) {
 	require.Zero(t, failover.callCount, "a stopped turn fails the same way on any model")
 }
 
+// A workspace model route that ran out of backups has spent its retries. The
+// engine must not read that as the provider refusing the forced tool choice:
+// it would send the turn again, and free to answer without looking anything up.
+func TestFinishedRouteIsNotRetriedWithoutForcedToolChoice(t *testing.T) {
+	routed := func() mockResponse {
+		return mockResponse{chunks: []types.StreamResponse{{
+			ResponseType: types.ResponseTypeError, Content: types.StreamEndedEarlyError, Done: true, NoReplay: true,
+		}}}
+	}
+	run := func(engine *AgentEngine) (*types.ChatResponse, error) {
+		engine.config.ForceToolFirstRound = true
+		messages := emptyMessages()
+		return engine.callLLMWithRetry(
+			context.Background(), &messages, emptyTools(), &types.AgentState{}, "question", 0, "session",
+		)
+	}
+
+	primary := &mockChat{responses: []mockResponse{routed(), answerStream("from memory")}}
+	engine := newTestEngine(t, primary)
+	_, err := run(engine)
+	require.ErrorIs(t, err, errRoutedStream)
+	require.Equal(t, 1, primary.callCount)
+
+	// The agent's own failover model still gets its turn.
+	primary = &mockChat{responses: []mockResponse{routed()}}
+	failover := &mockChat{responses: []mockResponse{answerStream("answer from the failover model")}}
+	engine = newTestEngine(t, primary)
+	engine.SetFailoverChatModel(failover)
+	resp, err := run(engine)
+	require.NoError(t, err)
+	require.Equal(t, "answer from the failover model", resp.Content)
+	require.Equal(t, 1, primary.callCount)
+	require.False(t, engine.forcedToolChoiceOff)
+}
+
 func TestPrimaryRetriesBeforeFailover(t *testing.T) {
 	require.Zero(t, primaryRetriesBeforeFailover(errors.New("LLM stream stalled: no output for 2m0s")))
 	require.Zero(t, primaryRetriesBeforeFailover(errors.New("LLM stream error: 429 Too Many Requests")))

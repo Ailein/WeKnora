@@ -1,10 +1,14 @@
 package browserskill
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/Tencent/WeKnora/internal/logger"
 )
 
 const (
@@ -130,6 +134,34 @@ func orUnknown(s string) string {
 		return "unknown"
 	}
 	return s
+}
+
+// rejectionOf returns the diagnosis carried by a relay error, or nil when the
+// handshake failed for another reason than a refusal by the daemon.
+func rejectionOf(err error, ext handshakeIdentity) *HandshakeRejection {
+	var rejected *handshakeReject
+	if !errors.As(err, &rejected) {
+		return nil
+	}
+	var reply struct {
+		Error json.RawMessage `json:"error"`
+	}
+	_ = json.Unmarshal(rejected.frame, &reply)
+	return rejectionFromReply(reply.Error, ext)
+}
+
+// noteHandshakeFailure records a failed handshake for status reporting and logs
+// it, at most once per device and cause per handshakeLogInterval.
+func (d *device) noteHandshakeFailure(ctx context.Context, recordID string, err error, ext handshakeIdentity) {
+	if rejection := rejectionOf(err, ext); rejection != nil {
+		err = rejection
+	}
+	d.mu.Lock()
+	logNow := d.noteHandshakeFailureLocked(err, time.Now())
+	d.mu.Unlock()
+	if logNow {
+		logger.Warn(ctx, handshakeFailureLog(recordID, err, ext))
+	}
 }
 
 // noteHandshakeFailureLocked records a rejection for status reporting and

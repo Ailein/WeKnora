@@ -51,14 +51,14 @@ func TestMergeParserEngineConfigForUpdate_PreservesRedactedSecrets(t *testing.T)
 		MinerUAPIKey:          RedactedSecretPlaceholder,
 		MinerUServerAPIKey:    RedactedSecretPlaceholder,
 		PaddleOCRVLCloudToken: RedactedSecretPlaceholder,
-		MinerUEndpoint:        "http://mineru-new",
+		MinerUEndpoint:        "http://mineru",
 	}
 	merged := MergeParserEngineConfigForUpdate(incoming, existing)
 	require.NotNil(t, merged)
 	assert.Equal(t, "mineru-secret", merged.MinerUAPIKey)
 	assert.Equal(t, "mineru-server-secret", merged.MinerUServerAPIKey)
 	assert.Equal(t, "paddle-secret", merged.PaddleOCRVLCloudToken)
-	assert.Equal(t, "http://mineru-new", merged.MinerUEndpoint)
+	assert.Equal(t, "http://mineru", merged.MinerUEndpoint)
 }
 
 func TestParserEngineConfigForResponse_MasksMinerUSecrets(t *testing.T) {
@@ -183,4 +183,25 @@ func TestParserEngineConfig_DeepSeekOCRKeyIsMaskedAndPreserved(t *testing.T) {
 	require.NotNil(t, merged)
 	assert.Equal(t, "deepseek-secret", merged.DeepSeekOCRAPIKey)
 	assert.Equal(t, "rich_layout_recognition", merged.DeepSeekOCRPurpose)
+}
+
+func TestMergeParserEngineConfigBindsServerKeyToEndpoint(t *testing.T) {
+	prev := &ParserEngineConfig{
+		MinerUEndpoint: "https://parser.example/api/", MinerUServerAPIKey: "server", MinerUAPIKey: "cloud",
+	}
+	for _, tc := range []struct{ endpoint, key, want string }{
+		{"https://parser.example/api", RedactedSecretPlaceholder, "server"},
+		{"https://parser.example/api/", "", "server"},
+		{"https://parser.example/other", RedactedSecretPlaceholder, ""},
+		{"https://other.example/api", "", ""},
+		{"https://other.example/api", "replacement", "replacement"},
+		{"", RedactedSecretPlaceholder, ""},
+	} {
+		got := MergeParserEngineConfigForUpdate(&ParserEngineConfig{
+			MinerUEndpoint: tc.endpoint, MinerUServerAPIKey: tc.key,
+		}, prev)
+		assert.Equal(t, tc.want, got.MinerUServerAPIKey)
+		assert.Equal(t, "cloud", got.MinerUAPIKey)
+		assert.Equal(t, "server", prev.MinerUServerAPIKey)
+	}
 }

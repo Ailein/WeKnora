@@ -177,6 +177,12 @@ func MergeParserEngineConfigForUpdate(incoming, existing *ParserEngineConfig) *P
 		prev = *existing
 	}
 	out.MinerUAPIKey = PreserveIfRedacted(out.MinerUAPIKey, prev.MinerUAPIKey)
+	// Only the self-hosted key is sent to the configurable endpoint. A
+	// destination change must not silently reuse it on either check or save.
+	endpoint := func(s string) string { return strings.TrimRight(strings.TrimSpace(s), "/") }
+	if endpoint(out.MinerUEndpoint) != endpoint(prev.MinerUEndpoint) {
+		prev.MinerUServerAPIKey = ""
+	}
 	out.MinerUServerAPIKey = PreserveIfRedacted(out.MinerUServerAPIKey, prev.MinerUServerAPIKey)
 	out.PaddleOCRVLCloudToken = PreserveIfRedacted(out.PaddleOCRVLCloudToken, prev.PaddleOCRVLCloudToken)
 	out.DeepSeekOCRAPIKey = PreserveIfRedacted(out.DeepSeekOCRAPIKey, prev.DeepSeekOCRAPIKey)

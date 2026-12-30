@@ -105,6 +105,7 @@ export const DOMAIN_BY_NAMESPACE: Readonly<Record<string, LocaleDomain>> = {
   // models, vendor catalog & vector store badges
   model: 'model',
   modelCatalog: 'model',
+  modelGovernance: 'model',
   modelSettings: 'model',
   ollama: 'model',
   ollamaSettings: 'model',
