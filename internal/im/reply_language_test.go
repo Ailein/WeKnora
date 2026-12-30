@@ -30,6 +30,7 @@ func TestIMTextLanguage(t *testing.T) {
 		"STOP":                            "",
 		"Hello boss":                      "",
 		"unsubscribe":                     "",
+		"Shared name card: Aisyah":        "",
 		"👍":                               "",
 		"":                                "",
 	} {
@@ -98,6 +99,11 @@ func TestHandleMessageAnswersInTheChatsLanguage(t *testing.T) {
 				m.MessageType, m.FileKey, m.Content = MessageTypeImage, "photo-2", "Pavilion KL"
 			})
 			require.Equal(t, "Pavilion KL", queued().msg.Content)
+
+			// A contact card goes to the agent, whatever name is on it.
+			const card = "Shared name card: One Stop Centre, +60 12-345 6789"
+			receive("card", func(m *IncomingMessage) { m.Content, m.Extra["raw_msgtype"] = card, "contact" })
+			require.Equal(t, card, queued().msg.Content)
 
 			receive("stop", func(m *IncomingMessage) { m.Content = "STOP" })
 			require.Equal(t, tc.stop, last())

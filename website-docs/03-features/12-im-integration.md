@@ -27,7 +27,7 @@ IM 集成将智能体接入企业微信、飞书、钉钉、Slack、Telegram 等
 | 微信 `wechat`（iLink 机器人） | **longpoll**（强制；创建时后端强制 `mode=longpoll`、`output_mode=full`） | 否（仅整段输出） | 是 | 否 | `bot_token`、`ilink_bot_id`（均必填） |
 | QQ 机器人 `qqbot` | **websocket**（仅支持） | 否 | 否 | 否 | `app_id`、`client_secret`、`api_base_url`、`gateway_url` |
 | 云之家 `yunzhijia` | **webhook** / websocket（从 `send_msg_url` 推导 WS 地址） | 否 | 是 | 是（顶层 msgId / 回复 replyRootMsgId） | `send_msg_url`（必填）、`secret`、`app_id`、`app_secret`、`allowed_webhook_host_suffix`、`timeout_seconds` |
-| WhatsApp `whatsapp` | **websocket**（强制；whatsmeow 长连接，WhatsApp Web 多设备协议扫码配对，创建时后端强制 `output_mode=full`） | 否（消息高频编辑在非官方客户端上过于显眼） | 是（图片/文档/语音，语音经 ASR 转写后进入 QA） | 否 | `device_jid`（扫码配对后回填，必填；只能绑定本工作区扫码配对得到的设备，或本工作区渠道曾绑定过的号码，其他工作区的设备会被拒绝）、`allow_from`（私聊白名单，逗号分隔号码，`*` 放行所有，留空拒绝全部私聊；不管群聊）、`allow_groups`（群白名单，群编号如 `120363012345678901@g.us`，`*` 放行所有群，留空不在任何群里回答；名单里的群也要 @机器人或回复机器人消息） |
+| WhatsApp `whatsapp` | **websocket**（强制；whatsmeow 长连接，WhatsApp Web 多设备协议扫码配对，创建时后端强制 `output_mode=full`） | 否（消息高频编辑在非官方客户端上过于显眼） | 是（图片/文档/语音，语音经 ASR 转写后进入 QA；定位和联系人名片写成文字进入 QA） | 否 | `device_jid`（扫码配对后回填，必填；只能绑定本工作区扫码配对得到的设备，或本工作区渠道曾绑定过的号码，其他工作区的设备会被拒绝）、`allow_from`（私聊白名单，逗号分隔号码，`*` 放行所有，留空拒绝全部私聊；不管群聊）、`allow_groups`（群白名单，群编号如 `120363012345678901@g.us`，`*` 放行所有群，留空不在任何群里回答；名单里的群也要 @机器人或回复机器人消息） |
 
 ## 内置命令系统
 
@@ -60,6 +60,8 @@ IM 集成将智能体接入企业微信、飞书、钉钉、Slack、Telegram 等
 `knowledge_base_id` 只决定是否将附件额外保存到知识库，必须是渠道所在空间的知识库（受限 API key 还要求在其知识库白名单内），否则创建或更新渠道时返回 400。配置后，保存任务在后台执行，不影响当前 QA 回复，也不会额外发送“已入库”或“解析完成”消息。解析文本最多保留前 500 行且不超过 32 KiB，触及任一限制时模型会得到通用截断提示。附件无法读取、平台不支持下载或文件超过 32 MiB 时，机器人会提示用户改用文字描述或重新发送。
 
 平台送来的富消息若既没有正文也没有附件（视频、贴纸、未支持的卡片等），不会进入 QA——空提问会让改写/意图识别凭空编出一个话题。机器人改为回一句提示，按 `raw_msgtype` 区分「语音」「视频」和通用文案。**人工接管期间这条提示同样不发**：接管的承诺是机器人完全静默（`emptyIncomingMessageReply` 的调用位置排在 `takeoverGate` 之后）。WhatsApp 的语音条带媒体附件，不受这条拦截影响，仍照常走 ASR。
+
+WhatsApp 的定位和联系人名片没有正文，适配器把它们写成文字再进入 QA，控制台里看到的也是这段文字：定位是 `Shared location: 纬度,经度 (名称, 地址)`；名片是 `Shared name card: 名字, 号码`，一次分享几张就有几行，号码没带国家码时后面补上它的 WhatsApp 国际号码。引用一张名片来回复时，被引用的名片同样写成文字。这些不是用户打的字（`isRenderedShare`）：不参与转人工关键词的匹配，也不算进机器人互相对聊的判断。
 
 ## 语音消息识别（ASR）
 
@@ -193,7 +195,7 @@ credentials.api_base_url 可覆盖 API origin，并同时用作长连接 SDK 的
 
 在渠道编辑抽屉「连接设置」步骤中可以开启**自动转人工**，配置存放在 `im_channels.handoff_config`（`PUT /api/v1/im-channels/:id` 的 `handoff_config` 字段，Admin+）。两种触发方式，可同时启用：
 
-- **关键词触发**：用户消息包含任一配置关键词（不区分大小写的包含匹配）时立即触发，该消息不再进入 QA 管线，而是记录为 `channel=im_takeover` 的用户消息。注意选择足够具体的关键词（「人工」会误命中「人工智能」）。
+- **关键词触发**：用户消息包含任一配置关键词（不区分大小写的包含匹配）时立即触发，该消息不再进入 QA 管线，而是记录为 `channel=im_takeover` 的用户消息。注意选择足够具体的关键词（「人工」会误命中「人工智能」）。用户分享的定位和名片不参与匹配：名字里的「Stop」不是要求停止。
 - **连续未答触发**：机器人连续 N 条消息未能回答（QA 出错或产出空结果、用户收到兜底致歉语）时触发。计数存放在 `im_channel_sessions.consecutive_failures`，每次成功回答即清零；阈值 0 表示关闭，上限 10。
 
 触发后的动作：
