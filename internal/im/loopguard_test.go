@@ -195,25 +195,32 @@ func TestLoopGuardSilenceResetsStreak(t *testing.T) {
 	}
 }
 
-// A shared location renders as long text but is one tap: a guest sharing pins
-// right after our replies is not typing at machine speed, and the same pin
-// sent again is not a repeated automated text.
-func TestLoopGuardLocationSharesAreNotTyping(t *testing.T) {
-	clk := newLoopClock()
-	g := newLoopGuard(clk.now)
-	const key = "session-pins"
-	for i := 0; i < 6; i++ {
-		pin := &IncomingMessage{
-			Platform: "whatsapp", MessageType: MessageTypeText,
-			Content: "Shared location: 3.210561,101.651756 (Laman Rimbunan, Kepong, Kuala Lumpur)",
-			Extra:   map[string]string{"raw_msgtype": "location"},
-		}
-		if s := g.observeInbound(key, pin); s != "" {
-			t.Fatalf("location share %d tripped %q", i+1, s)
-		}
-		clk.advance(6 * time.Second)
-		g.noteReplySent(key, pin)
-		clk.advance(time.Second)
+// A shared location or contact card renders as long text but is one tap: a
+// guest sharing them right after our replies is not typing at machine speed,
+// and the same one sent again is not a repeated automated text.
+func TestLoopGuardOneTapSharesAreNotTyping(t *testing.T) {
+	for raw, content := range map[string]string{
+		"location": "Shared location: 3.210561,101.651756 (Laman Rimbunan, Kepong, Kuala Lumpur)",
+		"contact":  "Shared name card: Aisyah Kedai Kopi Kepong, +60 12-345 6789, 03-1234 5678",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			clk := newLoopClock()
+			g := newLoopGuard(clk.now)
+			const key = "session-shares"
+			for i := 0; i < 6; i++ {
+				share := &IncomingMessage{
+					Platform: "whatsapp", MessageType: MessageTypeText,
+					Content: content,
+					Extra:   map[string]string{"raw_msgtype": raw},
+				}
+				if s := g.observeInbound(key, share); s != "" {
+					t.Fatalf("share %d tripped %q", i+1, s)
+				}
+				clk.advance(6 * time.Second)
+				g.noteReplySent(key, share)
+				clk.advance(time.Second)
+			}
+		})
 	}
 }
 

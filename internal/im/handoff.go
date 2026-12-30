@@ -227,6 +227,10 @@ func (s *Service) handoffGate(
 	if !cfg.Enabled || len(cfg.Keywords) == 0 {
 		return false
 	}
+	// The name of a shared place or person ("One Stop Centre") asks for nothing.
+	if isRenderedShare(msg) {
+		return false
+	}
 	keyword := matchHandoffKeyword(msg.Content, cfg.Keywords)
 	if keyword == "" {
 		return false

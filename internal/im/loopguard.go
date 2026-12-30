@@ -434,12 +434,23 @@ func (g *loopGuard) sweepLocked(now time.Time) {
 
 // isTypedText reports whether the message text is the peer's own typing.
 // File and image messages carry a generated stand-in, voice a transcript, and
-// a shared location (raw_msgtype "location") rendered coordinates.
+// a one-tap share the text the adapter rendered from it.
 func isTypedText(msg *IncomingMessage) bool {
 	if msg.MessageType != "" && msg.MessageType != MessageTypeText {
 		return false
 	}
-	return msg.Extra["raw_msgtype"] != "location"
+	return !isRenderedShare(msg)
+}
+
+// isRenderedShare reports whether the adapter wrote the message text itself,
+// from something the peer shared with one tap (raw_msgtype): the coordinates
+// of a location, the name and numbers of a contact card.
+func isRenderedShare(msg *IncomingMessage) bool {
+	switch msg.Extra["raw_msgtype"] {
+	case "location", "contact":
+		return true
+	}
+	return false
 }
 
 // isMachineSpeedReply: typed text answering our reply faster than a person

@@ -228,6 +228,21 @@ func TestHandoffGateNoTriggerPaths(t *testing.T) {
 		t.Fatal("non-matching message must not consume messages")
 	}
 
+	// The keyword is in the name of a person or a place they shared.
+	setHandoffConfig(t, svc, channel, `{"enabled":true,"keywords":["stop"]}`)
+	for raw, content := range map[string]string{
+		"contact":  "Shared name card: One Stop Centre, +60 12-345 6789",
+		"location": "Shared location: 3.139003,101.686855 (Bus Stop KL Sentral)",
+	} {
+		share := &IncomingMessage{
+			Platform: "whatsapp", UserID: cs.UserID, Content: content,
+			Extra: map[string]string{"raw_msgtype": raw},
+		}
+		if svc.handoffGate(context.Background(), channel, cs, session, share, adapter) {
+			t.Fatalf("shared %s must not trigger on a name", raw)
+		}
+	}
+
 	if len(adapter.sent) != 0 || len(msgSvc.created) != 0 {
 		t.Fatalf("no-trigger paths must stay silent, got sent=%d created=%d", len(adapter.sent), len(msgSvc.created))
 	}

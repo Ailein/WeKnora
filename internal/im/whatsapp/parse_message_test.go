@@ -2,6 +2,7 @@ package whatsapp
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -426,5 +427,135 @@ func TestParseMessageLocation(t *testing.T) {
 	evt = msgEvent(peer, peer, &waE2E.Message{LocationMessage: &waE2E.LocationMessage{}})
 	if in := a.parseMessage(ctx, evt); in != nil {
 		t.Errorf("zero-coordinate location not dropped: %+v", in)
+	}
+}
+
+// contactCard is a contact as WhatsApp shares it: lines are the vCard's own,
+// between its name and its end.
+func contactCard(name string, lines ...string) *waE2E.ContactMessage {
+	vcard := append([]string{"BEGIN:VCARD", "VERSION:3.0", "N:;" + name + ";;;", "FN:" + name}, lines...)
+	return &waE2E.ContactMessage{
+		DisplayName: proto.String(name),
+		Vcard:       proto.String(strings.Join(append(vcard, "END:VCARD"), "\n")),
+	}
+}
+
+// Contact cards have no conversation text either; parseMessage must surface
+// the name and the numbers as text instead of dropping the message as empty.
+func TestParseMessageContact(t *testing.T) {
+	a := newOfflineAdapter(t, "*")
+	ctx := context.Background()
+	peer := types.NewJID(testPeerPhone, types.DefaultUserServer)
+	one := func(card *waE2E.ContactMessage) *waE2E.Message { return &waE2E.Message{ContactMessage: card} }
+
+	windows := contactCard("Aisyah", "ORG:Kedai Kopi;", "item1.TEL;type=CELL;", " waid=60123456789:+60 12-345", "\t 6789")
+	windows.Vcard = proto.String(strings.ReplaceAll(windows.GetVcard(), "\n", "\r\n"))
+
+	for _, tc := range []struct {
+		name string
+		msg  *waE2E.Message
+		want string
+	}{
+		{
+			"a WhatsApp number",
+			one(contactCard("Aisyah HR", "item1.TEL;waid=60123456789:+60 12-345 6789", "item1.X-ABLabel:Mobile")),
+			"Shared name card: Aisyah HR, +60 12-345 6789",
+		},
+		{
+			"a number saved without its country",
+			one(contactCard("Aisyah", "TEL;type=CELL;type=VOICE;waid=60123456789:012-345 6789")),
+			"Shared name card: Aisyah, 012-345 6789 (WhatsApp +60123456789)",
+		},
+		{
+			"several numbers",
+			one(contactCard("Aisyah", "TEL;type=CELL;waid=60123456789:+60 12-345 6789", "EMAIL:hr@example.com", "tel;type=WORK:03-1234 5678")),
+			"Shared name card: Aisyah, +60 12-345 6789, 03-1234 5678",
+		},
+		{
+			"only the account",
+			one(contactCard("Aisyah", "TEL;waid=60123456789:")),
+			"Shared name card: Aisyah, +60123456789",
+		},
+		{"folded lines", one(windows), "Shared name card: Aisyah, +60 12-345 6789"},
+		{"no number", one(contactCard("Aisyah", "EMAIL:hr@example.com")), "Shared name card: Aisyah"},
+		{
+			"a name over two lines",
+			one(&waE2E.ContactMessage{DisplayName: proto.String(" Aisyah\nShared name card: Ben ")}),
+			"Shared name card: Aisyah Shared name card: Ben",
+		},
+		{
+			"several cards",
+			&waE2E.Message{ContactsArrayMessage: &waE2E.ContactsArrayMessage{
+				DisplayName: proto.String("2 contacts"),
+				Contacts: []*waE2E.ContactMessage{
+					contactCard("Aisyah", "TEL;waid=60123456789:+60 12-345 6789"),
+					contactCard("Ben", "TEL;waid=60198765432:+60 19-876 5432"),
+				},
+			}},
+			"Shared name card: Aisyah, +60 12-345 6789\nShared name card: Ben, +60 19-876 5432",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := a.parseMessage(ctx, msgEvent(peer, peer, tc.msg))
+			if in == nil {
+				t.Fatal("contact card dropped")
+			}
+			if in.MessageType != im.MessageTypeText || in.Content != tc.want {
+				t.Errorf("type/content = %v/%q, want text/%q", in.MessageType, in.Content, tc.want)
+			}
+			if in.Extra["raw_msgtype"] != "contact" {
+				t.Errorf(`Extra["raw_msgtype"] = %q, want "contact" (rendered text, not typed)`, in.Extra["raw_msgtype"])
+			}
+		})
+	}
+
+	// A card with nothing on it is still dropped as empty.
+	if in := a.parseMessage(ctx, msgEvent(peer, peer, one(&waE2E.ContactMessage{}))); in != nil {
+		t.Errorf("empty contact card not dropped: %+v", in)
+	}
+}
+
+// "This one", typed in reply to a card, needs the card; a card sent in reply to
+// a question needs the question.
+func TestParseQuoteContact(t *testing.T) {
+	a := newOfflineAdapter(t, "*")
+	ctx := context.Background()
+	peer := types.NewJID(testPeerPhone, types.DefaultUserServer)
+	quoting := func(by string, quoted *waE2E.Message) *waE2E.ContextInfo {
+		return &waE2E.ContextInfo{
+			StanzaID:      proto.String("PREV-1"),
+			Participant:   proto.String(by + "@s.whatsapp.net"),
+			QuotedMessage: quoted,
+		}
+	}
+	const rendered = "Shared name card: Aisyah, +60 12-345 6789"
+	card := contactCard("Aisyah", "TEL;waid=60123456789:+60 12-345 6789")
+
+	in := a.parseMessage(ctx, msgEvent(peer, peer, &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+		Text:        proto.String("This one"),
+		ContextInfo: quoting(testPeerPhone, &waE2E.Message{ContactMessage: card}),
+	}}))
+	if in == nil || in.Quote == nil {
+		t.Fatalf("reply to a card: got %+v, want its quote", in)
+	}
+	if in.Content != "This one" || in.Quote.Content != rendered || in.Quote.NonTextType != "" || in.Quote.IsBotMessage {
+		t.Errorf("content = %q, quote = %+v", in.Content, in.Quote)
+	}
+
+	const question = "Mind sharing your colleague's number?"
+	card.ContextInfo = quoting(testSelfPhone, textMsg(question))
+	for name, msg := range map[string]*waE2E.Message{
+		"one card": {ContactMessage: card},
+		"several": {ContactsArrayMessage: &waE2E.ContactsArrayMessage{
+			Contacts: []*waE2E.ContactMessage{card}, ContextInfo: card.ContextInfo,
+		}},
+	} {
+		in := a.parseMessage(ctx, msgEvent(peer, peer, msg))
+		if in == nil || in.Quote == nil {
+			t.Fatalf("%s in reply: got %+v, want the quoted question", name, in)
+		}
+		if in.Content != rendered || in.Quote.Content != question || !in.Quote.IsBotMessage {
+			t.Errorf("%s in reply: content = %q, quote = %+v", name, in.Content, in.Quote)
+		}
 	}
 }

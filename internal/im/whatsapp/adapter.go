@@ -384,9 +384,12 @@ func (a *Adapter) parseMessage(ctx context.Context, v *events.Message) *im.Incom
 	rawType := ""
 	if text == "" {
 		// Location pins carry no text; render the coordinates so the agent
-		// can feed them straight into distance/nearest-store tools.
+		// can feed them straight into distance/nearest-store tools. Nor do
+		// contact cards: render the name and the numbers on them.
 		if text = locationText(msg); text != "" {
 			rawType = "location"
+		} else if text = contactText(msg); text != "" {
+			rawType = "contact"
 		}
 	}
 	image := msg.GetImageMessage()
@@ -441,7 +444,8 @@ func (a *Adapter) parseMessage(ctx context.Context, v *events.Message) *im.Incom
 	}
 	if rawType != "" {
 		// The text was rendered here, not typed: the loop guard must not read
-		// a one-tap location share as an instant typed answer.
+		// a one-tap share as an instant typed answer, nor the handoff trigger
+		// a name in it as a keyword.
 		incoming.Extra["raw_msgtype"] = rawType
 	}
 	if isGroup {
@@ -537,6 +541,80 @@ func locationText(msg *waE2E.Message) string {
 	return text
 }
 
+// contactCardLabel starts each line of a rendered contact card. It says "name
+// card" because "contact" is one of the words im tells English by: a card in a
+// Malay chat would get the channel's own notices in English.
+const contactCardLabel = "Shared name card: "
+
+// contactText renders shared contact cards as text, a line for each with its
+// name and phone numbers. WhatsApp sends them as vCards with no conversation
+// text, so without this they would be dropped as empty messages and the agent
+// would only see the "this one" typed after them.
+func contactText(msg *waE2E.Message) string {
+	cards := msg.GetContactsArrayMessage().GetContacts()
+	if card := msg.GetContactMessage(); card != nil {
+		cards = []*waE2E.ContactMessage{card}
+	}
+	var lines []string
+	for _, card := range cards {
+		var parts []string
+		// The name is the sender's own wording: keep it on its line.
+		if name := strings.Join(strings.Fields(card.GetDisplayName()), " "); name != "" {
+			parts = append(parts, name)
+		}
+		parts = append(parts, vcardPhones(card.GetVcard())...)
+		if len(parts) > 0 {
+			lines = append(lines, contactCardLabel+strings.Join(parts, ", "))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// vcardUnfold joins the lines of a vCard that were folded: one that starts
+// with a blank continues the line before it.
+var vcardUnfold = strings.NewReplacer("\r\n ", "", "\r\n\t", "", "\n ", "", "\n\t", "")
+
+// vcardPhones returns the phone numbers of a vCard as they are written on it.
+// WhatsApp adds the international number of an account to its line
+// ("item1.TEL;waid=60123456789:012-345 6789"): it follows where the written
+// number is another, since a local one cannot be messaged as it stands.
+func vcardPhones(vcard string) []string {
+	var phones []string
+	for _, line := range strings.Split(vcardUnfold.Replace(vcard), "\n") {
+		property, value, _ := strings.Cut(line, ":")
+		params := strings.Split(property, ";")
+		if name := params[0][strings.LastIndexByte(params[0], '.')+1:]; !strings.EqualFold(name, "TEL") {
+			continue
+		}
+		phone := strings.TrimPrefix(strings.TrimSpace(value), "tel:")
+		for _, param := range params[1:] {
+			key, id, _ := strings.Cut(param, "=")
+			if !strings.EqualFold(key, "waid") || id == "" || id == phoneDigits(phone) {
+				continue
+			}
+			if phone == "" {
+				phone = "+" + id
+			} else {
+				phone += " (WhatsApp +" + id + ")"
+			}
+		}
+		if phone != "" {
+			phones = append(phones, phone)
+		}
+	}
+	return phones
+}
+
+// phoneDigits returns the digits of a written phone number.
+func phoneDigits(phone string) string {
+	return strings.Map(func(r rune) rune {
+		if r < '0' || r > '9' {
+			return -1
+		}
+		return r
+	}, phone)
+}
+
 // extractText pulls the text content (or media caption) out of a message.
 func extractText(msg *waE2E.Message) string {
 	switch {
@@ -566,6 +644,12 @@ func extractContextInfo(msg *waE2E.Message) *waE2E.ContextInfo {
 		return ci
 	}
 	if ci := msg.GetDocumentMessage().GetContextInfo(); ci != nil {
+		return ci
+	}
+	if ci := msg.GetContactMessage().GetContextInfo(); ci != nil {
+		return ci
+	}
+	if ci := msg.GetContactsArrayMessage().GetContextInfo(); ci != nil {
 		return ci
 	}
 	return nil
@@ -617,6 +701,9 @@ func (a *Adapter) parseQuote(msg *waE2E.Message) *im.QuotedMessage {
 	}
 	if j, err := types.ParseJID(ci.GetParticipant()); err == nil {
 		quote.IsBotMessage = a.isSelfJID(j)
+	}
+	if quote.Content == "" {
+		quote.Content = contactText(quoted)
 	}
 	if quote.Content == "" {
 		switch {
