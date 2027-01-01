@@ -333,6 +333,49 @@ func (s *Service) rememberPeerName(ctx context.Context, cs *ChannelSession, name
 	cs.PeerName = name
 }
 
+// metadataReplyAddress is the ChannelSession.Metadata key of the address
+// IncomingMessage.ReplyAddress carried.
+const metadataReplyAddress = "reply_address"
+
+// replyAddress returns the chat address remembered for the conversation, or "".
+func (cs *ChannelSession) replyAddress() string {
+	if len(cs.Metadata) == 0 {
+		return ""
+	}
+	var meta map[string]any
+	if err := json.Unmarshal(cs.Metadata, &meta); err != nil {
+		return ""
+	}
+	address, _ := meta[metadataReplyAddress].(string)
+	return address
+}
+
+// rememberReplyAddress keeps the address a direct chat is answered at, for the
+// replies sent without a live message (see manualReplyIncoming). Messages that
+// need none leave the row as it is. Best-effort, like the peer's name.
+func (s *Service) rememberReplyAddress(ctx context.Context, cs *ChannelSession, address string) {
+	if cs == nil || cs.ChatID != "" || address == "" || address == cs.replyAddress() {
+		return
+	}
+	meta := map[string]any{}
+	if len(cs.Metadata) > 0 {
+		if err := json.Unmarshal(cs.Metadata, &meta); err != nil || meta == nil {
+			meta = map[string]any{}
+		}
+	}
+	meta[metadataReplyAddress] = address
+	raw, err := json.Marshal(meta)
+	if err == nil {
+		err = s.db.WithContext(ctx).Model(&ChannelSession{}).
+			Where("id = ?", cs.ID).Update("metadata", types.JSON(raw)).Error
+	}
+	if err != nil {
+		logger.Warnf(ctx, "[IM] Failed to remember the reply address for session %s: %v", cs.SessionID, err)
+		return
+	}
+	cs.Metadata = types.JSON(raw)
+}
+
 // ── List / read ──
 
 // inboxRow is the scan target joining the channel name and session title onto

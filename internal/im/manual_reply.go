@@ -59,7 +59,8 @@ type manualReplyCaps struct {
 // reply target from a stored ChannelSession alone, without a live
 // IncomingMessage from a callback. Extend only after verifying the adapter:
 //   - whatsapp: DMs store the bare phone in user_id (SendReply falls back to
-//     phone@s.whatsapp.net) and groups store the full group JID in chat_id
+//     phone@s.whatsapp.net), or a hidden ID where WhatsApp gave no number, whose
+//     address the row keeps (see ChannelSession.replyAddress); groups store the full group JID in chat_id
 //     (parsed directly); quote-building is skipped when MessageID is empty.
 //   - telegram: DMs leave chat_id empty and SendReply sends to user_id, which
 //     is also the ID of the private chat; groups store the group's ID in
@@ -107,6 +108,8 @@ func manualReplyIncoming(cs *ChannelSession) *IncomingMessage {
 	}
 	if cs.ChatID != "" {
 		incoming.ChatType = ChatTypeGroup
+	} else {
+		incoming.ReplyAddress = cs.replyAddress()
 	}
 	return incoming
 }

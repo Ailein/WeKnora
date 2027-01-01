@@ -5,7 +5,10 @@ import (
 	"errors"
 	"testing"
 
+	_ "github.com/mattn/go-sqlite3"
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waAdv"
+	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 
 	"github.com/Tencent/WeKnora/internal/im"
@@ -95,6 +98,81 @@ func TestResolveOutboundPeer(t *testing.T) {
 				t.Fatalf("peer = %+v, want user %s", peer, tc.wantUser)
 			}
 		})
+	}
+}
+
+// A follow-up to someone WhatsApp gave no number of goes to the chat they wrote
+// in. There is no number to look up, and a lookup of the digits would say that
+// nobody has them.
+func TestResolveOutboundPeerHiddenUser(t *testing.T) {
+	const hidden = "251000000000001"
+	a := newAdapter("ch-test", nil, parseAllowFrom("*"), nil)
+	a.isHiddenUser = func(_ context.Context, user string) bool { return user == hidden }
+	a.isOnWhatsApp = func(context.Context, []string) ([]types.IsOnWhatsAppResponse, error) {
+		t.Error("a LID was looked up as a number")
+		return nil, nil
+	}
+	for _, check := range []bool{false, true} {
+		peer, err := a.ResolveOutboundPeer(context.Background(), hidden, check)
+		if err != nil || peer.UserID != hidden || peer.Address != hidden+"@lid" {
+			t.Errorf("check=%v: peer = %+v, err %v", check, peer, err)
+		}
+	}
+}
+
+// knownHiddenUser over whatsmeow's own store, as messages leave it.
+func TestKnownHiddenUser(t *testing.T) {
+	ctx := context.Background()
+	container, err := sqlstore.New(ctx, "sqlite3", "file:"+t.TempDir()+"/wa.db?_foreign_keys=on", nil)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = container.Close() })
+	device := container.NewDevice()
+	self := types.NewJID(testSelfPhone, types.DefaultUserServer)
+	self.Device = 12
+	device.ID = &self
+	device.LID = types.NewJID(testSelfLID, types.HiddenUserServer)
+	device.Account = &waAdv.ADVSignedDeviceIdentity{
+		Details: []byte{1}, AccountSignatureKey: make([]byte, 32),
+		AccountSignature: make([]byte, 64), DeviceSignature: make([]byte, 64),
+	}
+	if err := container.PutDevice(ctx, device); err != nil {
+		t.Fatalf("save device: %v", err)
+	}
+
+	const (
+		bySession = "251000000000001"
+		byContact = "251000000000002"
+		mapped    = "15550001111"
+		number    = "15550002222"
+		stranger  = "15550003333"
+	)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(device.Sessions.PutSession(ctx, lid(bySession).SignalAddress().String(), []byte{1}))
+	_, _, err = device.Contacts.PutPushName(ctx, lid(byContact), "Ah Seng")
+	must(err)
+	must(device.LIDs.PutLIDMapping(ctx, lid("251000000000003"), pn(mapped)))
+	must(device.Sessions.PutSession(ctx, pn(number).SignalAddress().String(), []byte{1}))
+	_, _, err = device.Contacts.PutPushName(ctx, pn(number), "Mei")
+	must(err)
+
+	a := newAdapter("ch-test", whatsmeow.NewClient(device, nil), parseAllowFrom("*"), nil)
+	for user, want := range map[string]bool{
+		bySession: true, byContact: true, mapped: false, number: false, stranger: false,
+	} {
+		if got := a.knownHiddenUser(ctx, user); got != want {
+			t.Errorf("knownHiddenUser(%s) = %v, want %v", user, got, want)
+		}
+	}
+	// A client without a store, as in tests, knows no LID.
+	if newAdapter("ch-test", nil, nil, nil).knownHiddenUser(ctx, bySession) {
+		t.Error("a LID recognised without a store")
 	}
 }
 

@@ -167,14 +167,25 @@ func TestParseMessageDMFromLIDSender(t *testing.T) {
 	if in == nil || in.UserID != testPeerPhone {
 		t.Fatalf("LID with SenderAlt: got %+v, want UserID %s", in, testPeerPhone)
 	}
+	if in.ReplyAddress != "" {
+		t.Errorf("a number needs no address of its own, got %q", in.ReplyAddress)
+	}
 
 	if got := a.parseMessage(ctx, msgEvent(lid, lid, textMsg("via lid"))); got != nil {
 		t.Errorf("unresolved LID must fail closed, got %+v", got)
 	}
 
 	open := newOfflineAdapter(t, "*")
-	if got := open.parseMessage(ctx, msgEvent(lid, lid, textMsg("via lid"))); got == nil {
-		t.Error(`allow_from="*" must admit unresolved LID senders`)
+	fromDevice := lid
+	fromDevice.Device = 4
+	got := open.parseMessage(ctx, msgEvent(lid, fromDevice, textMsg("via lid")))
+	if got == nil {
+		t.Fatal(`allow_from="*" must admit unresolved LID senders`)
+	}
+	// UserID holds digits that are no number: the chat's address goes with it,
+	// without the device the message happened to come from.
+	if got.UserID != lid.User || got.ReplyAddress != lid.String() {
+		t.Errorf("unresolved LID = user %q address %q, want %q and %q", got.UserID, got.ReplyAddress, lid.User, lid)
 	}
 }
 
