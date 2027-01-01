@@ -183,6 +183,8 @@ credentials.api_base_url 可覆盖 API origin，并同时用作长连接 SDK 的
 | `GET /api/v1/im-sessions/:session_id/handling` | 查询会话当前由谁应答（`bot` / `human`）及自动恢复时间 |
 | `PUT /api/v1/im-sessions/:session_id/handling` | **人工接管**（Admin+）：`{"mode":"human","timeout_minutes":60}` 让机器人对该对话静默；`{"mode":"bot"}` 立即交还 |
 
+**WhatsApp 没给号码的人也能回复**：有的私聊只带隐藏编号（LID，看起来像外国号码）。会话的 `metadata.reply_address` 记下这个聊天自己的地址，人工回复和主动发送（`/outbound`，`phone` 填这个编号）都发到那里；记录之前的旧会话，从 whatsmeow 自己的存储里认（`knownHiddenUser`）。
+
 接管期间：
 
 - 机器人完全静默 —— 不回答、不发排队提示；用户消息仍会记录进会话历史（`channel=im_takeover`），供操作者在控制台查看。

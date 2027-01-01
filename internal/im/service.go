@@ -2026,6 +2026,7 @@ func (s *Service) HandleMessage(ctx context.Context, msg *IncomingMessage, chann
 	// Capture the peer's display name for the operator inbox before any gate
 	// can consume the message.
 	s.rememberPeerName(sessionCtx, channelSession, msg.UserName)
+	s.rememberReplyAddress(sessionCtx, channelSession, msg.ReplyAddress)
 
 	// A bot-loop pause (below) lifts early when the peer writes again after a
 	// quiet spell, the way a person does and a looping bot does not.

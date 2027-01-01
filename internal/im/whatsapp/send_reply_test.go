@@ -1,6 +1,7 @@
 package whatsapp
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 )
 
 func TestReplyTarget(t *testing.T) {
+	ctx := context.Background()
 	a := &Adapter{}
 
 	// The full JID in Extra wins over everything else.
@@ -19,24 +21,42 @@ func TestReplyTarget(t *testing.T) {
 		UserID:   "111",
 		Extra:    map[string]string{extraChatJID: "123-456@g.us"},
 	}
-	jid, err := a.replyTarget(in)
+	jid, err := a.replyTarget(ctx, in)
 	if err != nil || jid.String() != "123-456@g.us" {
 		t.Errorf("extra target = %s, err %v", jid, err)
 	}
 
 	// Group fallback: ChatID.
-	jid, err = a.replyTarget(&im.IncomingMessage{ChatType: im.ChatTypeGroup, ChatID: "999@g.us"})
+	jid, err = a.replyTarget(ctx, &im.IncomingMessage{ChatType: im.ChatTypeGroup, ChatID: "999@g.us"})
 	if err != nil || jid.String() != "999@g.us" {
 		t.Errorf("group target = %s, err %v", jid, err)
 	}
 
 	// DM fallback: bare phone number on the default server.
-	jid, err = a.replyTarget(&im.IncomingMessage{ChatType: im.ChatTypeDirect, UserID: testPeerPhone})
+	jid, err = a.replyTarget(ctx, &im.IncomingMessage{ChatType: im.ChatTypeDirect, UserID: testPeerPhone})
 	if err != nil || jid != types.NewJID(testPeerPhone, types.DefaultUserServer) {
 		t.Errorf("dm target = %s, err %v", jid, err)
 	}
 
-	if _, err := a.replyTarget(&im.IncomingMessage{}); err == nil {
+	// The address a conversation kept for someone without a number.
+	const hidden = "251000000000001"
+	jid, err = a.replyTarget(ctx, &im.IncomingMessage{ChatType: im.ChatTypeDirect, UserID: hidden, ReplyAddress: hidden + "@lid"})
+	if err != nil || jid != lid(hidden) {
+		t.Errorf("kept address = %s, err %v", jid, err)
+	}
+
+	// A conversation from before addresses were kept: the store knows the LID.
+	a.isHiddenUser = func(_ context.Context, user string) bool { return user == hidden }
+	jid, err = a.replyTarget(ctx, &im.IncomingMessage{ChatType: im.ChatTypeDirect, UserID: hidden})
+	if err != nil || jid != lid(hidden) {
+		t.Errorf("recognised LID = %s, err %v", jid, err)
+	}
+	jid, err = a.replyTarget(ctx, &im.IncomingMessage{ChatType: im.ChatTypeDirect, UserID: testPeerPhone})
+	if err != nil || jid != pn(testPeerPhone) {
+		t.Errorf("number beside a known LID = %s, err %v", jid, err)
+	}
+
+	if _, err := a.replyTarget(ctx, &im.IncomingMessage{}); err == nil {
 		t.Error("empty message should not resolve a target")
 	}
 }

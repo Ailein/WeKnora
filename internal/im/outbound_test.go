@@ -212,11 +212,16 @@ func agentHistory(t *testing.T, svc *Service, sessionID string) []chat.Message {
 // parseMessage builds it and returns the QA request HandleMessage queued.
 func replyFrom(t *testing.T, svc *Service, channel *IMChannel, userID, text string) *qaRequest {
 	t.Helper()
-	msg := &IncomingMessage{
+	return deliver(t, svc, channel, &IncomingMessage{
 		Platform: PlatformWhatsApp, MessageType: MessageTypeText, UserID: userID, UserName: "Ah Seng Catering",
 		ChatType: ChatTypeDirect, Content: text, MessageID: "wamid-" + text,
 		Extra: map[string]string{"chat_jid": userID + "@s.whatsapp.net", "sender_jid": userID + "@s.whatsapp.net"},
-	}
+	})
+}
+
+// deliver hands HandleMessage a message and returns the QA request it queued.
+func deliver(t *testing.T, svc *Service, channel *IMChannel, msg *IncomingMessage) *qaRequest {
+	t.Helper()
 	require.NoError(t, svc.HandleMessage(context.Background(), msg, channel.ID))
 	svc.qaQueue.mu.Lock()
 	defer svc.qaQueue.mu.Unlock()
@@ -285,6 +290,55 @@ func TestOutboundOpensTheConversationTheReplyContinues(t *testing.T) {
 	require.Equal(t, "user", after[2].Role)
 	require.Equal(t, "Sure, how do I get them?", after[2].Content)
 	require.Equal(t, "Yes, 15 free credits.", after[3].Content)
+}
+
+// Someone whose number WhatsApp does not give is keyed by an ID that reads like
+// one. The conversation keeps the chat's own address, so what an operator writes
+// and a follow-up go there, also after a /clear; a number's row is left alone.
+func TestHiddenSenderIsAnsweredAtTheAddressTheyWroteFrom(t *testing.T) {
+	svc, adapter, _, channel := newOutboundFixture(t)
+	ctx := context.Background()
+	const hidden, address = "251000000000001", "251000000000001@lid"
+	lastSentTo := func() string {
+		adapter.mu.Lock()
+		defer adapter.mu.Unlock()
+		return adapter.sent[len(adapter.sent)-1].incoming.ReplyAddress
+	}
+
+	deliver(t, svc, channel, &IncomingMessage{
+		Platform: PlatformWhatsApp, MessageType: MessageTypeText, UserID: hidden, ReplyAddress: address,
+		ChatType: ChatTypeDirect, Content: "你好", MessageID: "wamid-hidden", Extra: map[string]string{"chat_jid": address},
+	})
+	conv := liveConversations(t, svc, hidden)
+	require.Len(t, conv, 1)
+	require.Equal(t, address, conv[0].replyAddress())
+
+	_, err := svc.SendManualReply(ctx, 1, conv[0].SessionID, "我是 GoCrew 的同事", nil)
+	require.NoError(t, err)
+	require.Equal(t, address, lastSentTo())
+
+	res, err := svc.SendOutbound(ctx, 1, channel.ID, OutboundRequest{Phone: hidden, Content: "还需要帮忙吗？", Key: "follow-up-1"})
+	require.NoError(t, err)
+	require.Equal(t, conv[0].SessionID, res.SessionID, "the follow-up continues their conversation")
+	require.Equal(t, address, lastSentTo())
+
+	// An operator writing in a conversation they have cleared since.
+	require.NoError(t, svc.db.Delete(&ChannelSession{}, "id = ?", conv[0].ID).Error)
+	_, err = svc.SendManualReply(ctx, 1, conv[0].SessionID, "还在吗？", nil)
+	require.NoError(t, err)
+	require.Equal(t, address, lastSentTo())
+
+	// The address is added to what the row keeps, and a number brings none.
+	cs := &ChannelSession{ID: "cs-other", Platform: "whatsapp", UserID: "60111111112", SessionID: "s-other", TenantID: 1, Metadata: types.JSON(`{"kept":1}`)}
+	require.NoError(t, svc.db.Create(cs).Error)
+	svc.rememberReplyAddress(ctx, cs, "")
+	require.JSONEq(t, `{"kept":1}`, string(cs.Metadata))
+	svc.rememberReplyAddress(ctx, cs, address)
+	var stored ChannelSession
+	require.NoError(t, svc.db.First(&stored, "id = ?", cs.ID).Error)
+	require.JSONEq(t, `{"kept":1,"reply_address":"`+address+`"}`, string(stored.Metadata))
+	replyFrom(t, svc, channel, outboundPhone, "Hi")
+	require.Empty(t, liveConversations(t, svc, outboundPhone)[0].replyAddress())
 }
 
 // WhatsApp may answer the lookup with a different form of the number; the

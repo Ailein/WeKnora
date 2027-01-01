@@ -88,6 +88,8 @@ type Adapter struct {
 	disconnect func()
 	// isOnWhatsApp wraps client.IsOnWhatsApp, replaced in tests.
 	isOnWhatsApp func(ctx context.Context, phones []string) ([]types.IsOnWhatsAppResponse, error)
+	// isHiddenUser is knownHiddenUser, replaced in tests.
+	isHiddenUser func(ctx context.Context, user string) bool
 	// recovering guards against overlapping ClientOutdated recoveries.
 	recovering atomic.Bool
 }
@@ -95,7 +97,7 @@ type Adapter struct {
 func newAdapter(
 	channelID string, client *whatsmeow.Client, allowFrom map[string]bool, allowGroups *im.GroupAllowlist,
 ) *Adapter {
-	return &Adapter{
+	a := &Adapter{
 		channelID:   channelID,
 		client:      client,
 		allowFrom:   allowFrom,
@@ -109,6 +111,8 @@ func newAdapter(
 
 		isOnWhatsApp: client.IsOnWhatsApp,
 	}
+	a.isHiddenUser = a.knownHiddenUser
+	return a
 }
 
 // ChannelStatus implements im.StatusReporter.
@@ -452,6 +456,10 @@ func (a *Adapter) parseMessage(ctx context.Context, v *events.Message) *im.Incom
 		incoming.ChatType = im.ChatTypeGroup
 		incoming.ChatID = info.Chat.String()
 		incoming.Content = a.stripSelfMentions(text)
+	} else if info.Sender.Server == types.HiddenUserServer && phone == info.Sender.User {
+		// No number came with it: UserID is the LID, which reads like a number
+		// but is none, so the conversation has to keep the address itself.
+		incoming.ReplyAddress = info.Sender.ToNonAD().String()
 	}
 
 	switch {
@@ -723,7 +731,7 @@ func (a *Adapter) parseQuote(msg *waE2E.Message) *im.QuotedMessage {
 // ── Send reply ──
 
 func (a *Adapter) SendReply(ctx context.Context, incoming *im.IncomingMessage, reply *im.ReplyMessage) error {
-	chatJID, err := a.replyTarget(incoming)
+	chatJID, err := a.replyTarget(ctx, incoming)
 	if err != nil {
 		return err
 	}
@@ -808,18 +816,63 @@ func (a *Adapter) sendMediaAttachment(ctx context.Context, chatJID types.JID, at
 }
 
 // replyTarget resolves the chat JID to reply to. The full JID travels in
-// Extra because IncomingMessage.UserID only holds the bare phone number.
-func (a *Adapter) replyTarget(incoming *im.IncomingMessage) (types.JID, error) {
+// Extra because IncomingMessage.UserID only holds the bare phone number. A
+// reply without a live message has no Extra: it goes to the address the
+// conversation kept (ReplyAddress), or to the one directJID makes of UserID.
+func (a *Adapter) replyTarget(ctx context.Context, incoming *im.IncomingMessage) (types.JID, error) {
 	if raw := incoming.Extra[extraChatJID]; raw != "" {
 		return types.ParseJID(raw)
 	}
 	if incoming.ChatType == im.ChatTypeGroup && incoming.ChatID != "" {
 		return types.ParseJID(incoming.ChatID)
 	}
+	if incoming.ReplyAddress != "" {
+		return types.ParseJID(incoming.ReplyAddress)
+	}
 	if incoming.UserID != "" {
-		return types.NewJID(incoming.UserID, types.DefaultUserServer), nil
+		return a.directJID(ctx, incoming.UserID), nil
 	}
 	return types.JID{}, fmt.Errorf("no reply target on incoming message")
+}
+
+// directJID is the address of the direct chat with user, the bare digits a
+// conversation is keyed by: a phone number, or the LID of someone whose number
+// WhatsApp did not give (senderPhone). Conversations from before ReplyAddress
+// was kept say nothing of which it is; whatsmeow's own store does.
+func (a *Adapter) directJID(ctx context.Context, user string) types.JID {
+	if a.isHiddenUser != nil && a.isHiddenUser(ctx, user) {
+		return types.NewJID(user, types.HiddenUserServer)
+	}
+	return types.NewJID(user, types.DefaultUserServer)
+}
+
+// knownHiddenUser reports whether user is a LID this account has talked to.
+// Digits whatsmeow knows as a phone number are one. Otherwise a message from a
+// LID leaves an encryption session and a contact under the LID's own address,
+// which a phone number never has. When the store cannot tell, it is a number,
+// as every conversation was taken to be before.
+func (a *Adapter) knownHiddenUser(ctx context.Context, user string) bool {
+	if a.client == nil || a.client.Store == nil {
+		return false
+	}
+	st := a.client.Store
+	if st.LIDs != nil {
+		if lid, err := st.LIDs.GetLIDForPN(ctx, types.NewJID(user, types.DefaultUserServer)); err == nil && !lid.IsEmpty() {
+			return false
+		}
+	}
+	hidden := types.NewJID(user, types.HiddenUserServer)
+	if st.Sessions != nil {
+		if found, err := st.Sessions.HasSession(ctx, hidden.SignalAddress().String()); err == nil && found {
+			return true
+		}
+	}
+	if st.Contacts != nil {
+		if contact, err := st.Contacts.GetContact(ctx, hidden); err == nil && contact.Found {
+			return true
+		}
+	}
+	return false
 }
 
 // segmentSendError wraps a failed segment send, marking the failures after
@@ -845,20 +898,26 @@ func segmentSendError(i, total int, err error) error {
 // lookup asks with LID addressing and whatsmeow stores the LID-to-number
 // mapping it gets back, which is what lets senderPhone turn a reply arriving
 // from the person's LID into this same number.
+//
+// phone may also be the LID of someone who wrote without a number: their
+// conversation is keyed by it, and a follow-up goes to that chat. There is no
+// number to look up then.
 func (a *Adapter) ResolveOutboundPeer(ctx context.Context, phone string, check bool) (*im.OutboundPeer, error) {
 	user := phone
-	if check {
+	address := a.directJID(ctx, phone)
+	if check && address.Server == types.DefaultUserServer {
 		found, err := a.lookupNumber(ctx, phone)
 		if err != nil {
 			return nil, err
 		}
 		user = found
+		address = types.NewJID(user, types.DefaultUserServer)
 	}
 	if !a.dmAllowed(user) {
 		// parseMessage would drop the reply.
 		return nil, im.ErrOutboundPeerNotAllowed
 	}
-	return &im.OutboundPeer{UserID: user, Address: types.NewJID(user, types.DefaultUserServer).String()}, nil
+	return &im.OutboundPeer{UserID: user, Address: address.String()}, nil
 }
 
 // lookupNumber asks WhatsApp whether phone is registered and returns the user

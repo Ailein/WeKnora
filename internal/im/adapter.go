@@ -67,6 +67,12 @@ type IncomingMessage struct {
 	ChatID string
 	// ChatType distinguishes direct message from group chat.
 	ChatType ChatType
+	// ReplyAddress is the platform's own address of a direct chat, set only when
+	// UserID alone does not lead back to it (WhatsApp gave a hidden ID, a LID,
+	// instead of a phone number). The conversation keeps it, so that what is
+	// written later without a live message (an operator's reply, a follow-up)
+	// reaches the same chat.
+	ReplyAddress string
 	// Content is the text content of the message (empty for file messages).
 	Content string
 	// MessageID is the IM-platform message identifier (for dedup).
